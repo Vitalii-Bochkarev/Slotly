@@ -1,3 +1,5 @@
 <Solution>
   <Project Path="Slotly.Api/Slotly.Api.csproj" />
+  <Project Path="Slotly.Domain/Slotly.Domain.csproj" />
+  <Project Path="Slotly.Infrastructure/Slotly.Infrastructure.csproj" />
 </Solution>
