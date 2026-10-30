@@ -8,6 +8,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- Согласуем транзитивную зависимость Npgsql с версией EF Core, используемой API. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.12" />
     <PackageReference Include="coverlet.collector" Version="6.0.4" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageReference Include="xunit" Version="2.9.3" />
@@ -20,6 +22,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Slotly.Domain\Slotly.Domain.csproj" />
+    <ProjectReference Include="..\Slotly.Api\Slotly.Api.csproj" />
   </ItemGroup>
 
 </Project>

@@ -64,6 +64,128 @@ namespace Slotly.Infrastructure.Persistence.Migrations
                     b.ToTable("MasterServices");
                 });
 
+            modelBuilder.Entity("Slotly.Domain.Entities.SalonScheduleException", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<TimeOnly?>("EndTime")
+                        .HasColumnType("time without time zone");
+
+                    b.Property<bool>("IsWorkingDay")
+                        .HasColumnType("boolean");
+
+                    b.Property<TimeOnly?>("StartTime")
+                        .HasColumnType("time without time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Date")
+                        .IsUnique();
+
+                    b.ToTable("SalonScheduleExceptions", t =>
+                        {
+                            t.HasCheckConstraint("CK_SalonScheduleExceptions_WorkingHours", "(\"IsWorkingDay\" AND \"StartTime\" IS NOT NULL AND \"EndTime\" IS NOT NULL AND \"StartTime\" < \"EndTime\" AND \"EndTime\" < TIME '24:00:00') OR (NOT \"IsWorkingDay\" AND \"StartTime\" IS NULL AND \"EndTime\" IS NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("Slotly.Domain.Entities.SalonWorkSchedule", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("DayOfWeek")
+                        .HasColumnType("integer");
+
+                    b.Property<TimeOnly?>("EndTime")
+                        .HasColumnType("time without time zone");
+
+                    b.Property<bool>("IsWorkingDay")
+                        .HasColumnType("boolean");
+
+                    b.Property<TimeOnly?>("StartTime")
+                        .HasColumnType("time without time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DayOfWeek")
+                        .IsUnique();
+
+                    b.ToTable("SalonWorkSchedules", t =>
+                        {
+                            t.HasCheckConstraint("CK_SalonWorkSchedules_DayOfWeek", "\"DayOfWeek\" BETWEEN 0 AND 6");
+
+                            t.HasCheckConstraint("CK_SalonWorkSchedules_WorkingHours", "(\"IsWorkingDay\" AND \"StartTime\" IS NOT NULL AND \"EndTime\" IS NOT NULL AND \"StartTime\" < \"EndTime\" AND \"EndTime\" < TIME '24:00:00') OR (NOT \"IsWorkingDay\" AND \"StartTime\" IS NULL AND \"EndTime\" IS NULL)");
+                        });
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            DayOfWeek = 0,
+                            EndTime = new TimeOnly(18, 0, 0),
+                            IsWorkingDay = true,
+                            StartTime = new TimeOnly(11, 0, 0)
+                        },
+                        new
+                        {
+                            Id = 2,
+                            DayOfWeek = 1,
+                            EndTime = new TimeOnly(20, 0, 0),
+                            IsWorkingDay = true,
+                            StartTime = new TimeOnly(10, 0, 0)
+                        },
+                        new
+                        {
+                            Id = 3,
+                            DayOfWeek = 2,
+                            EndTime = new TimeOnly(20, 0, 0),
+                            IsWorkingDay = true,
+                            StartTime = new TimeOnly(10, 0, 0)
+                        },
+                        new
+                        {
+                            Id = 4,
+                            DayOfWeek = 3,
+                            EndTime = new TimeOnly(20, 0, 0),
+                            IsWorkingDay = true,
+                            StartTime = new TimeOnly(10, 0, 0)
+                        },
+                        new
+                        {
+                            Id = 5,
+                            DayOfWeek = 4,
+                            EndTime = new TimeOnly(20, 0, 0),
+                            IsWorkingDay = true,
+                            StartTime = new TimeOnly(10, 0, 0)
+                        },
+                        new
+                        {
+                            Id = 6,
+                            DayOfWeek = 5,
+                            EndTime = new TimeOnly(20, 0, 0),
+                            IsWorkingDay = true,
+                            StartTime = new TimeOnly(10, 0, 0)
+                        },
+                        new
+                        {
+                            Id = 7,
+                            DayOfWeek = 6,
+                            EndTime = new TimeOnly(18, 0, 0),
+                            IsWorkingDay = true,
+                            StartTime = new TimeOnly(11, 0, 0)
+                        });
+                });
+
             modelBuilder.Entity("Slotly.Domain.Entities.ScheduleException", b =>
                 {
                     b.Property<int>("Id")

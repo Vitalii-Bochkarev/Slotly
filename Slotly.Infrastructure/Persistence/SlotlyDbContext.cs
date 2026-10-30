@@ -10,10 +10,48 @@ public class SlotlyDbContext(DbContextOptions<SlotlyDbContext> options) : DbCont
     public DbSet<MasterService> MasterServices => Set<MasterService>();
     public DbSet<WorkSchedule> WorkSchedules => Set<WorkSchedule>();
     public DbSet<ScheduleException> ScheduleExceptions => Set<ScheduleException>();
+    public DbSet<SalonWorkSchedule> SalonWorkSchedules => Set<SalonWorkSchedule>();
+    public DbSet<SalonScheduleException> SalonScheduleExceptions => Set<SalonScheduleException>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+
+        const string salonHoursConstraint = "(\"IsWorkingDay\" AND \"StartTime\" IS NOT NULL AND \"EndTime\" IS NOT NULL "
+            + "AND \"StartTime\" < \"EndTime\" AND \"EndTime\" < TIME '24:00:00') "
+            + "OR (NOT \"IsWorkingDay\" AND \"StartTime\" IS NULL AND \"EndTime\" IS NULL)";
+
+        modelBuilder.Entity<SalonWorkSchedule>(entity =>
+        {
+            entity.HasKey(schedule => schedule.Id);
+            entity.HasIndex(schedule => schedule.DayOfWeek).IsUnique();
+            entity.Property(schedule => schedule.StartTime).HasColumnType("time without time zone");
+            entity.Property(schedule => schedule.EndTime).HasColumnType("time without time zone");
+            entity.ToTable(table =>
+            {
+                table.HasCheckConstraint("CK_SalonWorkSchedules_DayOfWeek", "\"DayOfWeek\" BETWEEN 0 AND 6");
+                table.HasCheckConstraint("CK_SalonWorkSchedules_WorkingHours", salonHoursConstraint);
+            });
+
+            entity.HasData(Enum.GetValues<DayOfWeek>().Select(day => new SalonWorkSchedule
+            {
+                Id = (int)day + 1,
+                DayOfWeek = day,
+                IsWorkingDay = true,
+                StartTime = new TimeOnly(day is DayOfWeek.Saturday or DayOfWeek.Sunday ? 11 : 10, 0),
+                EndTime = new TimeOnly(day is DayOfWeek.Saturday or DayOfWeek.Sunday ? 18 : 20, 0)
+            }));
+        });
+
+        modelBuilder.Entity<SalonScheduleException>(entity =>
+        {
+            entity.HasKey(exception => exception.Id);
+            entity.HasIndex(exception => exception.Date).IsUnique();
+            entity.Property(exception => exception.Date).HasColumnType("date");
+            entity.Property(exception => exception.StartTime).HasColumnType("time without time zone");
+            entity.Property(exception => exception.EndTime).HasColumnType("time without time zone");
+            entity.ToTable(table => table.HasCheckConstraint("CK_SalonScheduleExceptions_WorkingHours", salonHoursConstraint));
+        });
 
         modelBuilder.Entity<WorkSchedule>(entity =>
         {
