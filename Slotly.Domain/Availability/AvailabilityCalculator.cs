@@ -3,11 +3,14 @@ using Slotly.Domain.Scheduling;
 
 namespace Slotly.Domain.Availability;
 
+/// <summary>Рассчитывает рабочие слоты без EF Core и HTTP, включая остаток вчерашней ночной смены.</summary>
 public static class AvailabilityCalculator
 {
     private const long DayTicks = TimeSpan.TicksPerDay;
     private const long SlotStepTicks = 30 * TimeSpan.TicksPerMinute;
 
+    /// <summary>Пересекает часы салона с частями смен без перерывов и размещает услуги на сетке 30 минут.</summary>
+    /// <returns>Альтернативные интервалы услуги в выбранном календарном дне; занятость проверяется отдельно.</returns>
     public static IReadOnlyList<AvailableSlot> Calculate(int durationMinutes, SalonWorkingHours salonHours,
         IScheduleShift? currentShift, IScheduleShift? previousShift)
     {
@@ -92,4 +95,5 @@ public static class AvailabilityCalculator
     private readonly record struct TimeInterval(long Start, long End);
 }
 
+/// <summary>Один вариант записи в пределах дня; границы полуоткрытые [StartTime, EndTime).</summary>
 public sealed record AvailableSlot(TimeOnly StartTime, TimeOnly EndTime);

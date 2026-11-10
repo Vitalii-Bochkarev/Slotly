@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Mvc;
 using Slotly.Infrastructure.Persistence;
 using Slotly.Infrastructure.Availability;
+using Slotly.Infrastructure.Bookings;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -14,6 +15,12 @@ builder.Services.Configure<ApiBehaviorOptions>(options =>
 builder.Services.AddDbContext<SlotlyDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection")));
 builder.Services.AddScoped<AvailabilityService>();
+builder.Services.AddSingleton(TimeProvider.System);
+// Часовой пояс одного салона задаётся конфигурацией, а не часовым поясом компьютера с API.
+var salonTimeZoneId = builder.Configuration["Salon:TimeZoneId"]
+    ?? throw new InvalidOperationException("Укажите Salon:TimeZoneId в конфигурации салона.");
+builder.Services.AddSingleton(TimeZoneInfo.FindSystemTimeZoneById(salonTimeZoneId));
+builder.Services.AddScoped<IBookingService, BookingService>();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>

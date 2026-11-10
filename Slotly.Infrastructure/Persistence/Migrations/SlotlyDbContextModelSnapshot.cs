@@ -20,7 +20,69 @@ namespace Slotly.Infrastructure.Persistence.Migrations
                 .HasAnnotation("ProductVersion", "10.0.12")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
+            NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "btree_gist");
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+
+            modelBuilder.Entity("Slotly.Domain.Entities.Booking", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("ClientName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("ClientPhone")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<TimeOnly>("EndTime")
+                        .HasColumnType("time without time zone");
+
+                    b.Property<int>("MasterId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ServiceId")
+                        .HasColumnType("integer");
+
+                    b.Property<TimeOnly>("StartTime")
+                        .HasColumnType("time without time zone");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ServiceId");
+
+                    b.HasIndex("Date", "Status");
+
+                    b.HasIndex("MasterId", "Date", "Status");
+
+                    b.ToTable("Bookings", t =>
+                        {
+                            t.HasCheckConstraint("CK_Bookings_Client", "length(trim(\"ClientName\")) >= 2 AND length(trim(\"ClientPhone\")) >= 7");
+
+                            t.HasCheckConstraint("CK_Bookings_Date", "\"Date\" > DATE '0001-01-01' AND \"Date\" < DATE '9999-12-31'");
+
+                            t.HasCheckConstraint("CK_Bookings_Hours", "\"StartTime\" < \"EndTime\" AND \"EndTime\" < TIME '24:00:00'");
+
+                            t.HasCheckConstraint("CK_Bookings_StartGrid", "EXTRACT(MINUTE FROM \"StartTime\") IN (0, 30) AND EXTRACT(SECOND FROM \"StartTime\") = 0");
+
+                            t.HasCheckConstraint("CK_Bookings_Status", "\"Status\" IN (0, 1, 2)");
+                        });
+                });
 
             modelBuilder.Entity("Slotly.Domain.Entities.Master", b =>
                 {
@@ -297,6 +359,25 @@ namespace Slotly.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_WorkSchedules_DayOfWeek", "\"DayOfWeek\" BETWEEN 0 AND 6");
                         });
+                });
+
+            modelBuilder.Entity("Slotly.Domain.Entities.Booking", b =>
+                {
+                    b.HasOne("Slotly.Domain.Entities.Master", "Master")
+                        .WithMany()
+                        .HasForeignKey("MasterId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Slotly.Domain.Entities.Service", "Service")
+                        .WithMany()
+                        .HasForeignKey("ServiceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Master");
+
+                    b.Navigation("Service");
                 });
 
             modelBuilder.Entity("Slotly.Domain.Entities.MasterService", b =>

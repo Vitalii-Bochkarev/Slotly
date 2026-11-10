@@ -5,12 +5,13 @@ using Slotly.Infrastructure.Availability;
 
 namespace Slotly.Api.Controllers;
 
+/// <summary>Свободные варианты начала записи с учётом графика и занятости, без гарантии резервации.</summary>
 [ApiController]
 [Route("api/availability")]
 [Tags("Доступное время записи")]
 public sealed class AvailabilityController(AvailabilityService availabilityService) : ControllerBase
 {
-    /// <summary>Получить время начала записи с шагом 30 минут. Существующие бронирования пока не учитываются.</summary>
+    /// <summary>Получить свободные варианты начала с шагом 30 минут. Результат не резервирует время.</summary>
     [HttpGet]
     public async Task<ActionResult<AvailabilityResponse>> GetAvailabilityAsync([FromQuery] int masterId,
         [FromQuery] int serviceId, [FromQuery] string? date, CancellationToken cancellationToken)
