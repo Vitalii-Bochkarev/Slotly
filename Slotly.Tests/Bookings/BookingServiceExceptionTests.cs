@@ -47,6 +47,27 @@ public class BookingServiceExceptionTests
     }
 
     [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task CreateAsync_DeadlockFromConcurrentGistInsert_ReturnsConflict(int wrapper)
+    {
+        Exception error = Postgres(PostgresErrorCodes.DeadlockDetected);
+        if (wrapper > 0)
+            error = new DbUpdateException("Ошибка сохранения.", error);
+        if (wrapper > 1)
+            error = new InvalidOperationException("Обёртка стратегии провайдера.", error);
+        var database = new ScriptedBookingDatabase { FailureStage = Stage.Save, Failure = error };
+        await using var context = database.CreateContext();
+
+        var result = await Service(context).CreateAsync(Command(), CancellationToken.None);
+
+        Assert.Equal(BookingResultStatus.Conflict, result.Status);
+        Assert.Equal(1, database.Rollbacks);
+        Assert.Empty(context.ChangeTracker.Entries<Booking>());
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task CreateAsync_ExpectedExclusionDirectOrWrapped_ReturnsConflict(bool wrapped)

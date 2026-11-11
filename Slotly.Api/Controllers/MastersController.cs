@@ -15,6 +15,7 @@ public sealed class MastersController(SlotlyDbContext dbContext) : ControllerBas
 {
     /// <summary>Получить список всех мастеров, включая неактивных.</summary>
     [HttpGet(Name = "GetMasters")]
+    [ProducesResponseType(typeof(List<MasterResponse>), StatusCodes.Status200OK)]
     public async Task<ActionResult<List<MasterResponse>>> GetAll()
     {
         var masters = await dbContext.Masters
@@ -29,6 +30,8 @@ public sealed class MastersController(SlotlyDbContext dbContext) : ControllerBas
 
     /// <summary>Получить мастера по идентификатору.</summary>
     [HttpGet("{id:int}", Name = "GetMasterById")]
+    [ProducesResponseType(typeof(MasterResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<MasterResponse>> GetById(int id)
     {
         var master = await dbContext.Masters
@@ -43,6 +46,8 @@ public sealed class MastersController(SlotlyDbContext dbContext) : ControllerBas
 
     /// <summary>Создать мастера.</summary>
     [HttpPost(Name = "CreateMaster")]
+    [ProducesResponseType(typeof(MasterResponse), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<MasterResponse>> Create(MasterRequest request)
     {
         var validationError = Validate(request);
@@ -65,6 +70,9 @@ public sealed class MastersController(SlotlyDbContext dbContext) : ControllerBas
 
     /// <summary>Обновить данные мастера.</summary>
     [HttpPut("{id:int}", Name = "UpdateMaster")]
+    [ProducesResponseType(typeof(MasterResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<MasterResponse>> Update(int id, MasterRequest request)
     {
         var validationError = Validate(request);
@@ -85,6 +93,8 @@ public sealed class MastersController(SlotlyDbContext dbContext) : ControllerBas
 
     /// <summary>Деактивировать мастера без удаления записи и связей.</summary>
     [HttpDelete("{id:int}", Name = "DeactivateMaster")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Deactivate(int id)
     {
         var master = await dbContext.Masters.FindAsync(id);
@@ -98,6 +108,8 @@ public sealed class MastersController(SlotlyDbContext dbContext) : ControllerBas
 
     /// <summary>Получить услуги мастера.</summary>
     [HttpGet("{masterId:int}/services", Name = "GetMasterServices")]
+    [ProducesResponseType(typeof(List<ServiceResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<List<ServiceResponse>>> GetServices(int masterId)
     {
         if (!await dbContext.Masters.AnyAsync(master => master.Id == masterId))
@@ -121,6 +133,10 @@ public sealed class MastersController(SlotlyDbContext dbContext) : ControllerBas
 
     /// <summary>Назначить активную услугу активному мастеру.</summary>
     [HttpPost("{masterId:int}/services/{serviceId:int}", Name = "AssignServiceToMaster")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> AssignService(int masterId, int serviceId)
     {
         var master = await dbContext.Masters
@@ -163,6 +179,8 @@ public sealed class MastersController(SlotlyDbContext dbContext) : ControllerBas
 
     /// <summary>Убрать услугу у мастера.</summary>
     [HttpDelete("{masterId:int}/services/{serviceId:int}", Name = "RemoveServiceFromMaster")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> RemoveService(int masterId, int serviceId)
     {
         var masterService = await dbContext.MasterServices.FindAsync(masterId, serviceId);

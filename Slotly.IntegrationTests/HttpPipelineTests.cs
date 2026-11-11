@@ -1,0 +1,118 @@
+using System.Data.Common;
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Configuration.Json;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Slotly.Infrastructure.Persistence;
+using Slotly.IntegrationTests.Infrastructure;
+
+namespace Slotly.IntegrationTests;
+
+/// <summary>Реальный HTTP pipeline и OpenAPI можно проверять и без Docker: эти endpoints не требуют БД.</summary>
+[Trait("Category", "HttpWithoutDatabase")]
+public sealed class HttpPipelineTests
+{
+    [Fact]
+    public async Task TestingHost_DoesNotLoadUserSecretsAndUsesOnlyExplicitTestConnection()
+    {
+        await using var factory = Factory();
+        using var client = factory.CreateApiClient();
+        Assert.True(factory.Services.GetRequiredService<IHostEnvironment>().IsEnvironment("Testing"));
+        var configuration = factory.Services.GetRequiredService<IConfiguration>();
+        var root = Assert.IsAssignableFrom<IConfigurationRoot>(configuration);
+        Assert.False(root.Providers.OfType<JsonConfigurationProvider>().Any(provider =>
+            Path.GetFileName(provider.Source.Path) == "secrets.json"), "User Secrets не должны загружаться в тестовом host.");
+        using var scope = factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<SlotlyDbContext>();
+        const string testConnection = "Host=unused;Database=unused;Username=unused";
+        // Assert.Equal строк мог бы напечатать локальный секрет при регрессии. Сравниваем только булев результат.
+        Assert.True(string.Equals(testConnection, context.Database.GetConnectionString(), StringComparison.Ordinal),
+            "DbContext обязан использовать переданную тестовую строку, без fallback к конфигурации разработчика.");
+        Assert.True(string.Equals(testConnection, configuration.GetConnectionString("DefaultConnection"), StringComparison.Ordinal),
+            "Конфигурация тестового host обязана использовать только явную тестовую строку; значения не выводятся.");
+    }
+
+    [Fact]
+    public async Task OpenApi_BookingPostDocuments201InsteadOf200()
+    {
+        await using var factory = Factory();
+        using var client = factory.CreateApiClient();
+        using var response = await client.GetAsync("/swagger/v1/swagger.json");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var post = json.RootElement.GetProperty("paths").GetProperty("/api/bookings").GetProperty("post");
+        var codes = post.GetProperty("responses").EnumerateObject().Select(property => property.Name).Order().ToArray();
+        Assert.Equal(new[] { "201", "400", "404", "409" }, codes);
+        Assert.Contains("Создать", post.GetProperty("summary").GetString());
+        Assert.Contains("конкурентный конфликт", post.GetProperty("description").GetString());
+        Assert.True(post.GetProperty("responses").GetProperty("201").TryGetProperty("content", out _));
+    }
+
+    [Fact]
+    public async Task OpenApi_ExpectedCodesMatchEachOperation()
+    {
+        await using var factory = Factory();
+        using var client = factory.CreateApiClient();
+        using var json = JsonDocument.Parse(await client.GetStringAsync("/swagger/v1/swagger.json"));
+        var paths = json.RootElement.GetProperty("paths");
+        AssertCodes("/api/bookings/{id}", "get", "200", "400", "404");
+        AssertCodes("/api/bookings/{id}/cancel", "patch", "200", "400", "404", "409");
+        AssertCodes("/api/bookings", "get", "200", "400");
+        AssertCodes("/api/availability", "get", "200", "400", "404", "409");
+        AssertCodes("/api/masters", "post", "201", "400");
+        AssertCodes("/api/services", "post", "201", "400");
+        AssertCodes("/api/salon/schedule/{dayOfWeek}", "put", "204", "400", "409");
+
+        void AssertCodes(string path, string method, params string[] expected) => Assert.Equal(expected,
+            paths.GetProperty(path).GetProperty(method).GetProperty("responses").EnumerateObject().Select(item => item.Name).Order());
+    }
+
+    [Theory]
+    [InlineData("/api/availability?masterId=0&serviceId=1&date=2030-01-07")]
+    [InlineData("/api/availability?masterId=abc&serviceId=1&date=2030-01-07")]
+    [InlineData("/api/bookings?page=0")]
+    [InlineData("/api/bookings?status=Unknown")]
+    [InlineData("/api/bookings?date=2030-02-30")]
+    public async Task InvalidQueries_ReturnRussian400ThroughRealModelBinding(string path)
+    {
+        await using var factory = Factory();
+        using var client = factory.CreateApiClient();
+        using var response = await client.GetAsync(path);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Contains(json.RootElement.GetProperty("message").GetString()!, character => character is >= 'А' and <= 'я');
+    }
+
+    [Fact]
+    public async Task UnknownBookingFields_AreRejectedByJsonFormatterBeforeService()
+    {
+        await using var factory = Factory();
+        using var client = factory.CreateApiClient();
+        using var response = await client.PostAsync("/api/bookings", new StringContent("""{"status":2}""", Encoding.UTF8, "application/json"));
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task ExcessiveServicePrice_Returns400BeforeDatabase()
+    {
+        await using var factory = Factory();
+        using var client = factory.CreateApiClient();
+        using var response = await client.PostAsync("/api/services", new StringContent(
+            """{"name":"Тестовая услуга","durationMinutes":60,"price":10000000000}""", Encoding.UTF8, "application/json"));
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    private static SlotlyApiFactory Factory() => new("Host=unused;Database=unused;Username=unused", new ForbidDatabaseConnection());
+
+    private sealed class ForbidDatabaseConnection : DbConnectionInterceptor
+    {
+        public override ValueTask<InterceptionResult> ConnectionOpeningAsync(DbConnection connection, ConnectionEventData eventData,
+            InterceptionResult result, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("HTTP/OpenAPI-проверка не должна открывать соединение с базой.");
+    }
+}

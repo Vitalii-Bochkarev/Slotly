@@ -14,6 +14,7 @@ public sealed class ServicesController(SlotlyDbContext dbContext) : ControllerBa
 {
     /// <summary>Получить список всех услуг, включая неактивные.</summary>
     [HttpGet(Name = "GetServices")]
+    [ProducesResponseType(typeof(List<ServiceResponse>), StatusCodes.Status200OK)]
     public async Task<ActionResult<List<ServiceResponse>>> GetAll()
     {
         var services = await dbContext.Services
@@ -29,6 +30,8 @@ public sealed class ServicesController(SlotlyDbContext dbContext) : ControllerBa
 
     /// <summary>Получить услугу по идентификатору.</summary>
     [HttpGet("{id:int}", Name = "GetServiceById")]
+    [ProducesResponseType(typeof(ServiceResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ServiceResponse>> GetById(int id)
     {
         var service = await dbContext.Services
@@ -44,6 +47,8 @@ public sealed class ServicesController(SlotlyDbContext dbContext) : ControllerBa
 
     /// <summary>Создать услугу.</summary>
     [HttpPost(Name = "CreateService")]
+    [ProducesResponseType(typeof(ServiceResponse), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<ServiceResponse>> Create(ServiceRequest request)
     {
         var validationError = Validate(request);
@@ -67,6 +72,9 @@ public sealed class ServicesController(SlotlyDbContext dbContext) : ControllerBa
 
     /// <summary>Обновить данные услуги.</summary>
     [HttpPut("{id:int}", Name = "UpdateService")]
+    [ProducesResponseType(typeof(ServiceResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ServiceResponse>> Update(int id, ServiceRequest request)
     {
         var validationError = Validate(request);
@@ -88,6 +96,8 @@ public sealed class ServicesController(SlotlyDbContext dbContext) : ControllerBa
 
     /// <summary>Деактивировать услугу без удаления записи и связей.</summary>
     [HttpDelete("{id:int}", Name = "DeactivateService")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Deactivate(int id)
     {
         var service = await dbContext.Services.FindAsync(id);
@@ -111,6 +121,10 @@ public sealed class ServicesController(SlotlyDbContext dbContext) : ControllerBa
             return "Длительность услуги должна быть больше 0 минут.";
         if (request.Price < 0)
             return "Цена услуги не может быть отрицательной.";
+        // PostgreSQL numeric(12,2) оставляет десять цифр до запятой. Без проверки корректный JSON
+        // с большей ценой проходил в БД и давал 500 вместо ожидаемой ошибки входных данных.
+        if (request.Price > 9_999_999_999.99m)
+            return "Цена услуги не может превышать 9 999 999 999,99.";
         return null;
     }
 }

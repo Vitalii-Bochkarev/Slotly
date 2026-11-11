@@ -13,7 +13,14 @@ namespace Slotly.Api.Controllers;
 public sealed class BookingsController(IBookingService bookingService) : ControllerBase
 {
     /// <summary>Создать подтверждённую запись, повторно проверив график и занятость времени.</summary>
+    /// <remarks>201 возвращает запись и Location. 400 означает неверные данные или прошедшее время,
+    /// 404 — отсутствие мастера или услуги, 409 — недоступный интервал либо конкурентный конфликт.
+    /// Окончание вычисляет сервер. API без авторизации предназначен только для локального обучения.</remarks>
     [HttpPost]
+    [ProducesResponseType(typeof(BookingResponse), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<BookingResponse>> CreateAsync(BookingRequest request, CancellationToken cancellationToken)
     {
         if (!TryParseDate(request.Date, out var date))
@@ -31,6 +38,9 @@ public sealed class BookingsController(IBookingService bookingService) : Control
 
     /// <summary>Получить запись по идентификатору, включая данные клиента.</summary>
     [HttpGet("{id:int}", Name = "GetBookingById")]
+    [ProducesResponseType(typeof(BookingResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<BookingResponse>> GetByIdAsync(int id, CancellationToken cancellationToken)
     {
         if (id <= 0)
@@ -41,6 +51,8 @@ public sealed class BookingsController(IBookingService bookingService) : Control
 
     /// <summary>Получить список с фильтрами и пагинацией, без имени и телефона клиента.</summary>
     [HttpGet]
+    [ProducesResponseType(typeof(BookingPageResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<BookingPageResponse>> GetPageAsync([FromQuery] int? masterId,
         [FromQuery] string? date, [FromQuery] string? status, CancellationToken cancellationToken,
         [FromQuery] int page = 1, [FromQuery] int pageSize = 20)
@@ -70,11 +82,19 @@ public sealed class BookingsController(IBookingService bookingService) : Control
 
     /// <summary>Отменить запись без удаления истории. Повторная отмена возвращает 200, завершённая запись — 409.</summary>
     [HttpPatch("{id:int}/cancel")]
+    [ProducesResponseType(typeof(BookingResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status409Conflict)]
     public Task<ActionResult<BookingResponse>> CancelAsync(int id, CancellationToken cancellationToken) =>
         ChangeStatusAsync(id, BookingStatus.Cancelled, cancellationToken);
 
     /// <summary>Завершить запись. Повторное завершение возвращает 200, отменённая запись — 409.</summary>
     [HttpPatch("{id:int}/complete")]
+    [ProducesResponseType(typeof(BookingResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status409Conflict)]
     public Task<ActionResult<BookingResponse>> CompleteAsync(int id, CancellationToken cancellationToken) =>
         ChangeStatusAsync(id, BookingStatus.Completed, cancellationToken);
 

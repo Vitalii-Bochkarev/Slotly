@@ -12,7 +12,14 @@ namespace Slotly.Api.Controllers;
 public sealed class AvailabilityController(AvailabilityService availabilityService) : ControllerBase
 {
     /// <summary>Получить свободные варианты начала с шагом 30 минут. Результат не резервирует время.</summary>
+    /// <remarks>200 может содержать пустой список. Учитываются график салона, смены и перерывы мастера,
+    /// а также Confirmed и Completed. Дата — местная дата салона в формате ГГГГ-ММ-ДД.
+    /// Между GET и POST слот может занять другой клиент: окончательную защиту выполняет PostgreSQL.</remarks>
     [HttpGet]
+    [ProducesResponseType(typeof(AvailabilityResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<AvailabilityResponse>> GetAvailabilityAsync([FromQuery] int masterId,
         [FromQuery] int serviceId, [FromQuery] string? date, CancellationToken cancellationToken)
     {

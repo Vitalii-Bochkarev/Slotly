@@ -37,7 +37,8 @@ app.UseExceptionHandler(errorApp => errorApp.Run(async context =>
     await context.Response.WriteAsJsonAsync(new { message = "Внутренняя ошибка сервера." });
 }));
 
-if (app.Environment.IsDevelopment())
+// Тестовый host проверяет настоящий OpenAPI в Testing без автоматической загрузки Development User Secrets.
+if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Testing"))
 {
     app.UseSwagger();
     app.UseSwaggerUI();
@@ -50,3 +51,6 @@ app.UseAuthorization();
 app.MapControllers();
 
 app.Run();
+
+/// <summary>Точка входа для WebApplicationFactory: тесты поднимают настоящий request pipeline.</summary>
+public partial class Program { }

@@ -17,6 +17,8 @@ public sealed class MasterSchedulesController(SlotlyDbContext dbContext) : Contr
 {
     /// <summary>Получить недельное расписание, включая явно заданные выходные.</summary>
     [HttpGet("schedule")]
+    [ProducesResponseType(typeof(List<WorkScheduleResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<List<WorkScheduleResponse>>> GetSchedule(int masterId, CancellationToken cancellationToken)
     {
         if (!await dbContext.Masters.AnyAsync(m => m.Id == masterId, cancellationToken))
@@ -30,16 +32,26 @@ public sealed class MasterSchedulesController(SlotlyDbContext dbContext) : Contr
 
     /// <summary>Создать или заменить расписание дня недели: 0 — воскресенье, 6 — суббота.</summary>
     [HttpPut("schedule/{dayOfWeek}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status409Conflict)]
     public Task<IActionResult> PutSchedule(int masterId, string dayOfWeek, ScheduleRequest request, CancellationToken cancellationToken) =>
         ChangeSchedule(masterId, dayOfWeek, null, request, cancellationToken);
 
     /// <summary>Удалить расписание дня недели. Отсутствие записи означает отсутствие смены.</summary>
     [HttpDelete("schedule/{dayOfWeek}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status409Conflict)]
     public Task<IActionResult> DeleteSchedule(int masterId, string dayOfWeek, CancellationToken cancellationToken) =>
         ChangeSchedule(masterId, dayOfWeek, null, null, cancellationToken);
 
     /// <summary>Получить все исключения мастера по датам.</summary>
     [HttpGet("schedule-exceptions")]
+    [ProducesResponseType(typeof(List<ScheduleExceptionResponse>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<List<ScheduleExceptionResponse>>> GetExceptions(int masterId, CancellationToken cancellationToken)
     {
         if (!await dbContext.Masters.AnyAsync(m => m.Id == masterId, cancellationToken))
@@ -54,11 +66,19 @@ public sealed class MasterSchedulesController(SlotlyDbContext dbContext) : Contr
     /// <summary>Заменить смену дня исключением. Дата в формате ГГГГ-ММ-ДД.</summary>
     /// <remarks>Исключение заменяет всю смену, начинающуюся в дату, и не обрезает смену предыдущего дня.</remarks>
     [HttpPut("schedule-exceptions/{date}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status409Conflict)]
     public Task<IActionResult> PutException(int masterId, string date, ScheduleRequest request, CancellationToken cancellationToken) =>
         ChangeSchedule(masterId, null, date, request, cancellationToken);
 
     /// <summary>Удалить исключение и восстановить действие недельного расписания.</summary>
     [HttpDelete("schedule-exceptions/{date}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status409Conflict)]
     public Task<IActionResult> DeleteException(int masterId, string date, CancellationToken cancellationToken) =>
         ChangeSchedule(masterId, null, date, null, cancellationToken);
 

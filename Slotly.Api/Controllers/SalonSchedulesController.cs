@@ -9,6 +9,7 @@ using Slotly.Infrastructure.Persistence;
 
 namespace Slotly.Api.Controllers;
 
+/// <summary>Недельные часы единственного салона и полные замены графика на дату.</summary>
 [ApiController]
 [Route("api/salon")]
 [Tags("Расписание салона")]
@@ -16,6 +17,7 @@ public sealed class SalonSchedulesController(SlotlyDbContext dbContext) : Contro
 {
     /// <summary>Получить недельный график. Отсутствующий день означает, что салон закрыт.</summary>
     [HttpGet("schedule")]
+    [ProducesResponseType(typeof(List<SalonWorkScheduleResponse>), StatusCodes.Status200OK)]
     public async Task<ActionResult<List<SalonWorkScheduleResponse>>> GetScheduleAsync(CancellationToken cancellationToken)
     {
         return Ok(await dbContext.SalonWorkSchedules.AsNoTracking()
@@ -27,6 +29,9 @@ public sealed class SalonSchedulesController(SlotlyDbContext dbContext) : Contro
 
     /// <summary>Создать или заменить день недели: 0 — воскресенье, 6 — суббота.</summary>
     [HttpPut("schedule/{dayOfWeek}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> PutScheduleAsync(string dayOfWeek, SalonScheduleRequest request,
         CancellationToken cancellationToken)
     {
@@ -51,6 +56,8 @@ public sealed class SalonSchedulesController(SlotlyDbContext dbContext) : Contro
 
     /// <summary>Удалить регулярный график дня. Без исключения этот день будет закрытым.</summary>
     [HttpDelete("schedule/{dayOfWeek}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> DeleteScheduleAsync(string dayOfWeek, CancellationToken cancellationToken)
     {
         if (!TryParseDayOfWeek(dayOfWeek, out var parsedDay))
@@ -63,6 +70,7 @@ public sealed class SalonSchedulesController(SlotlyDbContext dbContext) : Contro
 
     /// <summary>Получить все исключения по датам.</summary>
     [HttpGet("schedule-exceptions")]
+    [ProducesResponseType(typeof(List<SalonScheduleExceptionResponse>), StatusCodes.Status200OK)]
     public async Task<ActionResult<List<SalonScheduleExceptionResponse>>> GetExceptionsAsync(CancellationToken cancellationToken)
     {
         return Ok(await dbContext.SalonScheduleExceptions.AsNoTracking()
@@ -74,6 +82,9 @@ public sealed class SalonSchedulesController(SlotlyDbContext dbContext) : Contro
 
     /// <summary>Заменить регулярный график на дату выходным или особыми часами работы.</summary>
     [HttpPut("schedule-exceptions/{date}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> PutExceptionAsync(string date, SalonScheduleRequest request,
         CancellationToken cancellationToken)
     {
@@ -98,6 +109,8 @@ public sealed class SalonSchedulesController(SlotlyDbContext dbContext) : Contro
 
     /// <summary>Удалить исключение, восстановив действие регулярного графика.</summary>
     [HttpDelete("schedule-exceptions/{date}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> DeleteExceptionAsync(string date, CancellationToken cancellationToken)
     {
         if (!TryParseDate(date, out var parsedDate))
@@ -110,6 +123,8 @@ public sealed class SalonSchedulesController(SlotlyDbContext dbContext) : Contro
 
     /// <summary>Получить часы работы на дату ГГГГ-ММ-ДД с учётом исключения.</summary>
     [HttpGet("schedule/{date}")]
+    [ProducesResponseType(typeof(SalonScheduleExceptionResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<SalonScheduleExceptionResponse>> GetEffectiveScheduleAsync(string date,
         CancellationToken cancellationToken)
     {

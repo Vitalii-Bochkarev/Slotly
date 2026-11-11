@@ -3,4 +3,5 @@
   <Project Path="Slotly.Domain/Slotly.Domain.csproj" />
   <Project Path="Slotly.Infrastructure/Slotly.Infrastructure.csproj" />
   <Project Path="Slotly.Tests/Slotly.Tests.csproj" />
+  <Project Path="Slotly.IntegrationTests/Slotly.IntegrationTests.csproj" />
 </Solution>

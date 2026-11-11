@@ -1,0 +1,138 @@
+# Slotly
+
+Учебный ASP.NET Core Backend для онлайн-записи в один салон красоты.
+Проект показывает работу с EF Core, PostgreSQL, расписаниями, транзакциями и
+конкурентными запросами. Фронтенд не входит в текущую версию.
+
+**API не имеет авторизации. Его нельзя рекомендовать для публичного развёртывания:**
+операции управления открыты, подробности записи содержат имя и телефон клиента.
+Используйте проект только локально с синтетическими данными.
+
+## Возможности
+
+- Мастера, услуги и назначение услуг мастерам; деактивация вместо удаления.
+- Регулярные часы салона и мастеров, исключения на даты, перерывы и ночные смены.
+- Свободные варианты начала на календарной сетке 30 минут.
+- Создание, отмена и завершение записи; фильтры и пагинация истории.
+- Защита PostgreSQL от пересечений: GiST exclusion constraint для одного мастера.
+- Swagger/OpenAPI, unit/component-тесты, HTTP-тесты и Testcontainers PostgreSQL 18.
+
+## Стек и структура
+
+C# / .NET 10, ASP.NET Core Web API, EF Core 10, Npgsql, PostgreSQL 18,
+xUnit, Microsoft.AspNetCore.Mvc.Testing, Testcontainers и coverlet.collector.
+Версии пакетов закреплены в файлах проектов.
+
+| Проект | Назначение |
+| --- | --- |
+| Slotly.Domain | Сущности и чистые правила времени, расписаний и бронирования |
+| Slotly.Infrastructure | EF Core, конфигурация PostgreSQL и координация операций |
+| Slotly.Api | Контроллеры, DTO, DI и Swagger |
+| Slotly.Tests | Unit/component-проверки без PostgreSQL, включая тестовый стенд ошибок |
+| Slotly.IntegrationTests | Реальный HTTP pipeline и отдельная временная PostgreSQL |
+
+## Решения, которые стоит посмотреть в коде
+
+Интервалы полуоткрытые: `[start, end)`. Запись 10:00–11:00 не конфликтует с 11:00–12:00.
+Расчёт учитывает смену предыдущего дня, поскольку мастер может работать после полуночи.
+Booking хранит зафиксированные часы, а не пересчитывает историю после изменения услуги.
+
+Confirmed и Completed блокируют время, Cancelled освобождает его. Предварительный
+SELECT доступности не защищает от гонки: PostgreSQL дополнительно применяет
+`EX_Bookings_MasterTime`. RepeatableRead обеспечивает согласованный снимок графика,
+а не заменяет это ограничение. Статус меняется условным UPDATE по Confirmed.
+
+## Локальный запуск
+
+Нужны .NET 10 SDK и PostgreSQL 18. Docker Desktop требуется только для контейнерных
+интеграционных тестов; обычные unit-тесты работают без него.
+
+1. Проверьте `dotnet --version` и выполните `dotnet restore`.
+2. Создайте свою локальную учебную базу и роль PostgreSQL. Для установки
+   `btree_gist` учётной записи миграций нужны соответствующие права.
+3. Сохраните строку подключения в User Secrets, не в README или Git:
+
+```powershell
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "<ваша локальная строка подключения>" --project Slotly.Api
+```
+
+В отслеживаемом appsettings.json значение DefaultConnection намеренно пустое.
+В Development WebApplication.CreateBuilder автоматически загружает User Secrets
+по UserSecretsId из проекта; launchSettings использует Development. В других средах
+задайте ConnectionStrings__DefaultConnection через защищённую конфигурацию окружения.
+User Secrets хранятся вне репозитория, но не шифруются и предназначены только для разработки.
+
+Не вставляйте реальные значения в публичные примеры, логи или снимки экрана.
+**История Git уже содержала строку с паролем.** Очистка текущего файла не удаляет
+её из старых коммитов. Перед публикацией проверьте доступ к истории и вручную
+смените затронутые реквизиты. Не используйте `dotnet user-secrets list` в общих логах:
+эта команда выводит значения. Проверка без значений: `./scripts/Review-ConfigurationSecrets.ps1`.
+
+Часовой пояс задаётся явно через `Salon:TimeZoneId` (например, `Asia/Barnaul`),
+а не берётся с компьютера, где запущен API. Переопределение:
+
+```powershell
+$env:Salon__TimeZoneId = 'Asia/Barnaul'
+```
+
+Применение миграций ниже выполняется **вами вручную только к выбранной учебной БД**,
+после проверки её назначения и резервной копии. Код приложения не применяет их автоматически:
+
+```powershell
+dotnet tool restore
+dotnet ef database update --project Slotly.Infrastructure --startup-project Slotly.Api
+dotnet run --project Slotly.Api
+```
+
+Откройте адрес из консоли с путём `/swagger` в Development. Базовые маршруты:
+`/api/masters`, `/api/services`, `/api/salon/schedule`, `/api/availability`, `/api/bookings`.
+Примеры и правила графиков: [мастера](docs/master-schedules.md), [салон](docs/salon-schedules.md).
+
+## Тестирование
+
+```powershell
+# Не требует БД или Docker
+dotnet test Slotly.Tests/Slotly.Tests.csproj
+
+# Настоящий HTTP pipeline; подключения к БД в этих проверках запрещены
+dotnet test Slotly.IntegrationTests/Slotly.IntegrationTests.csproj --filter Category=HttpWithoutDatabase
+
+# Полные HTTP + EF Core + PostgreSQL 18 в новом контейнере
+docker info
+$env:SLOTLY_RUN_POSTGRES_TESTS = '1'
+try { dotnet test Slotly.IntegrationTests/Slotly.IntegrationTests.csproj }
+finally { Remove-Item Env:SLOTLY_RUN_POSTGRES_TESTS -ErrorAction SilentlyContinue }
+```
+
+Без флага PostgreSQL-проверки явно пропускаются. При установленном флаге отсутствие
+Engine или ошибка подготовки контейнера — падение инфраструктуры, а не скрытый skip.
+Строка подключения создаётся самим Testcontainers; fallback к локальной базе отсутствует.
+Host тестов работает в Testing, поэтому локальные User Secrets не загружаются автоматически.
+После завершения освобождается только контейнер этого запуска, без prune чужих ресурсов.
+
+## Покрытие
+
+```powershell
+./scripts/Measure-Coverage.ps1
+# Если Engine запущен: покрытие с PostgreSQL-сценариями
+./scripts/Measure-Coverage.ps1 -Postgres
+```
+
+Результат — Cobertura XML и `summary.md` в новом каталоге `artifacts/coverage`.
+Миграции и сгенерированные файлы исключены; бизнес-логика, в том числе async-методы,
+не скрывается. Unit и integration отчёты представлены отдельно, без сложения процентов.
+
+Подробные команды, диагностика Docker и объяснение результатов:
+[руководство по тестированию](docs/development-reports/stage-07-testing-guide.md).
+
+## Ограничения MVP и результаты review
+
+- Один салон, один настраиваемый часовой пояс; без филиалов и часового пояса на каждую запись.
+- Нет авторизации, кабинетов, оплаты, уведомлений и переноса записи.
+- GET availability не резервирует слот; защита выполняется повторно при POST.
+- Нет idempotency key POST; после сетевой ошибки исход commit может быть неизвестен.
+- Административное изменение графика не перепланирует уже созданные записи.
+- Полные результаты тестов и непроверенные сценарии фиксируются в отчёте;
+  наличие кода интеграционных тестов само по себе не подтверждает их успешный запуск.
+
+Отчёт этапа 7: [quality review](docs/development-reports/stage-07-quality-review.md).

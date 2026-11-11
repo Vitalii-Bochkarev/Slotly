@@ -26,7 +26,7 @@ public sealed class BookingService(SlotlyDbContext dbContext, AvailabilityServic
         Booking? booking = null;
         try
         {
-            // 40001 может прийти не только при INSERT, но и при чтении/COMMIT. Поэтому try охватывает
+            // 40001 и 40P01 могут прийти не только при INSERT, но и при чтении/COMMIT. Поэтому try охватывает
             // всю транзакцию, включая её открытие: при отказе BeginTransaction объекта для отката ещё нет.
             // RepeatableRead даёт снимок графика; от двойного INSERT защищает именно GiST constraint.
             await using var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken);
@@ -64,6 +64,8 @@ public sealed class BookingService(SlotlyDbContext dbContext, AvailabilityServic
             // Одновременная отмена запроса важнее ответа 409. OperationCanceledException не входит
             // в фильтр catch; а здесь проверяется гонка отмены с уже полученной ошибкой PostgreSQL.
             cancellationToken.ThrowIfCancellationRequested();
+            // Два GiST INSERT могут взаимно ждать проверки чужих ещё не завершённых строк: PostgreSQL
+            // тогда выбирает жертву deadlock (40P01), хотя уникальность времени остаётся защищена.
             // Не повторяем один INSERT в прежнем снимке. Повторный запрос должен заново проверить всю доступность.
             // DETAIL ограничения не возвращаем: он может содержать данные конфликтующих строк.
             return new(BookingResultStatus.Conflict, "Время уже занято или данные изменились. Обновите свободные слоты и повторите запрос.");
@@ -111,8 +113,8 @@ public sealed class BookingService(SlotlyDbContext dbContext, AvailabilityServic
     private static bool IsExpectedBookingConflict(Exception exception)
     {
         // SaveChanges может обернуть серверную ошибку в DbUpdateException. Кроме того, стандартная
-        // NpgsqlExecutionStrategy оборачивает transient-ошибку (включая 40001 на SELECT) в InvalidOperationException.
-        // Разбираем только эти известные формы; для обёртки стратегии разрешён только SQLSTATE 40001.
+        // NpgsqlExecutionStrategy оборачивает transient-ошибку в InvalidOperationException.
+        // Для этой обёртки разрешены только ошибки отклонённой конкурентной транзакции: 40001 и 40P01.
         var strategyWrapper = exception is InvalidOperationException;
         var postgres = (strategyWrapper ? exception.InnerException : exception) switch
         {
@@ -120,7 +122,7 @@ public sealed class BookingService(SlotlyDbContext dbContext, AvailabilityServic
             DbUpdateException { InnerException: PostgresException inner } => inner,
             _ => null
         };
-        return postgres is not null && (postgres.SqlState == PostgresErrorCodes.SerializationFailure
+        return postgres is not null && (postgres.SqlState is PostgresErrorCodes.SerializationFailure or PostgresErrorCodes.DeadlockDetected
             || !strategyWrapper && postgres.SqlState == PostgresErrorCodes.ExclusionViolation
                 && postgres.ConstraintName == "EX_Bookings_MasterTime");
     }
