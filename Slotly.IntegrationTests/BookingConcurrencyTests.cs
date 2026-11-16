@@ -26,7 +26,7 @@ public sealed class BookingConcurrencyTests(PostgresFixture fixture)
     public async Task DifferentMasters_SameTimeIsAllowed()
     {
         await using var factory = fixture.CreateFactory(new BookingInsertBarrier());
-        using var client = factory.CreateApiClient();
+        using var client = await factory.CreateAdministratorClientAsync();
         var first = await ApiScenario.CreateAsync(client, fixture);
         var second = await ApiScenario.CreateAsync(client, fixture);
         using var extraShift = await client.PutAsJsonAsync($"/api/masters/{second.MasterId}/schedule-exceptions/{first.Date:yyyy-MM-dd}",
@@ -42,7 +42,7 @@ public sealed class BookingConcurrencyTests(PostgresFixture fixture)
     public async Task CancelAndComplete_OnlyOneTerminalTransitionWins()
     {
         await using var factory = fixture.CreateFactory();
-        using var client = factory.CreateApiClient();
+        using var client = await factory.CreateAdministratorClientAsync();
         var scenario = await ApiScenario.CreateAsync(client, fixture);
         using var created = await client.PostAsJsonAsync("/api/bookings", scenario.Request());
         var booking = (await created.Content.ReadFromJsonAsync<BookingResponse>())!;
@@ -62,7 +62,7 @@ public sealed class BookingConcurrencyTests(PostgresFixture fixture)
     public async Task IndependentTransactions_SecondWaitsThenGetsExpected23P01()
     {
         await using var factory = fixture.CreateFactory();
-        using var client = factory.CreateApiClient();
+        using var client = await factory.CreateAdministratorClientAsync();
         var scenario = await ApiScenario.CreateAsync(client, fixture);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         var token = timeout.Token;
@@ -101,7 +101,7 @@ public sealed class BookingConcurrencyTests(PostgresFixture fixture)
     private async Task AssertPostRaceAsync(string firstStart, string secondStart, int duration, bool bothSucceed)
     {
         await using var factory = fixture.CreateFactory(new BookingInsertBarrier());
-        using var client = factory.CreateApiClient();
+        using var client = await factory.CreateAdministratorClientAsync();
         var scenario = await ApiScenario.CreateAsync(client, fixture, duration);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
         var responses = await Task.WhenAll(client.PostAsJsonAsync("/api/bookings", scenario.Request(firstStart), timeout.Token),

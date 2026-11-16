@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Authorization;
+using Slotly.Api.Authentication;
 using System.Globalization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -10,6 +12,7 @@ using Slotly.Infrastructure.Persistence;
 namespace Slotly.Api.Controllers;
 
 /// <summary>Недельные часы единственного салона и полные замены графика на дату.</summary>
+[Authorize(Policy = AccessPolicies.Administrator)]
 [ApiController]
 [Route("api/salon")]
 [Tags("Расписание салона")]

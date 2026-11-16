@@ -12,6 +12,7 @@ public class SlotlyDbContext(DbContextOptions<SlotlyDbContext> options) : DbCont
     public DbSet<ScheduleException> ScheduleExceptions => Set<ScheduleException>();
     public DbSet<SalonWorkSchedule> SalonWorkSchedules => Set<SalonWorkSchedule>();
     public DbSet<SalonScheduleException> SalonScheduleExceptions => Set<SalonScheduleException>();
+    public DbSet<User> Users => Set<User>();
     public DbSet<Booking> Bookings => Set<Booking>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -19,6 +20,7 @@ public class SlotlyDbContext(DbContextOptions<SlotlyDbContext> options) : DbCont
         base.OnModelCreating(modelBuilder);
         modelBuilder.HasPostgresExtension("btree_gist");
         modelBuilder.ApplyConfiguration(new BookingConfiguration());
+        modelBuilder.ApplyConfiguration(new UserConfiguration());
 
         const string salonHoursConstraint = "(\"IsWorkingDay\" AND \"StartTime\" IS NOT NULL AND \"EndTime\" IS NOT NULL "
             + "AND \"StartTime\" < \"EndTime\" AND \"EndTime\" < TIME '24:00:00') "

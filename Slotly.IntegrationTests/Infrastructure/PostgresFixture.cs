@@ -49,6 +49,20 @@ public sealed class PostgresFixture : IAsyncLifetime
     public SlotlyDbContext CreateContext() => new(new DbContextOptionsBuilder<SlotlyDbContext>().UseNpgsql(ConnectionString).Options);
     public SlotlyApiFactory CreateFactory(Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor? interceptor = null) => new(ConnectionString, interceptor);
 
+    /// <summary>Создаёт дополнительную пустую базу только внутри собственного временного контейнера.</summary>
+    public async Task<string> CreateIsolatedDatabaseAsync()
+    {
+        var name = "auth_" + Guid.NewGuid().ToString("N");
+        await using var connection = new NpgsqlConnection(ConnectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand($"CREATE DATABASE {name}", connection);
+        await command.ExecuteNonQueryAsync();
+        var isolated = new NpgsqlConnectionStringBuilder(ConnectionString) { Database = name }.ConnectionString;
+        await using var context = new SlotlyDbContext(new DbContextOptionsBuilder<SlotlyDbContext>().UseNpgsql(isolated).Options);
+        await context.Database.MigrateAsync();
+        return isolated;
+    }
+
     /// <summary>Освобождает только созданный этой fixture контейнер, без Docker prune и чужих томов.</summary>
     public async Task DisposeAsync()
     {

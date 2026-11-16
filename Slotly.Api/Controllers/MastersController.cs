@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Authorization;
+using Slotly.Api.Authentication;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -8,12 +10,14 @@ using Slotly.Infrastructure.Persistence;
 namespace Slotly.Api.Controllers;
 
 /// <summary>Управление мастерами и назначенными им услугами.</summary>
+[Authorize(Policy = AccessPolicies.Administrator)]
 [ApiController]
 [Route("api/masters")]
 [Tags("Мастера")]
 public sealed class MastersController(SlotlyDbContext dbContext) : ControllerBase
 {
     /// <summary>Получить список всех мастеров, включая неактивных.</summary>
+    [AllowAnonymous]
     [HttpGet(Name = "GetMasters")]
     [ProducesResponseType(typeof(List<MasterResponse>), StatusCodes.Status200OK)]
     public async Task<ActionResult<List<MasterResponse>>> GetAll()
@@ -29,6 +33,7 @@ public sealed class MastersController(SlotlyDbContext dbContext) : ControllerBas
     }
 
     /// <summary>Получить мастера по идентификатору.</summary>
+    [AllowAnonymous]
     [HttpGet("{id:int}", Name = "GetMasterById")]
     [ProducesResponseType(typeof(MasterResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
@@ -107,6 +112,7 @@ public sealed class MastersController(SlotlyDbContext dbContext) : ControllerBas
     }
 
     /// <summary>Получить услуги мастера.</summary>
+    [AllowAnonymous]
     [HttpGet("{masterId:int}/services", Name = "GetMasterServices")]
     [ProducesResponseType(typeof(List<ServiceResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]

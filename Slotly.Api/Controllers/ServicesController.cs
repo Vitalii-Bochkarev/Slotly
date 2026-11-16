@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Authorization;
+using Slotly.Api.Authentication;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Slotly.Api.Dtos;
@@ -7,12 +9,14 @@ using Slotly.Infrastructure.Persistence;
 namespace Slotly.Api.Controllers;
 
 /// <summary>Управление услугами.</summary>
+[Authorize(Policy = AccessPolicies.Administrator)]
 [ApiController]
 [Route("api/services")]
 [Tags("Услуги")]
 public sealed class ServicesController(SlotlyDbContext dbContext) : ControllerBase
 {
     /// <summary>Получить список всех услуг, включая неактивные.</summary>
+    [AllowAnonymous]
     [HttpGet(Name = "GetServices")]
     [ProducesResponseType(typeof(List<ServiceResponse>), StatusCodes.Status200OK)]
     public async Task<ActionResult<List<ServiceResponse>>> GetAll()
@@ -29,6 +33,7 @@ public sealed class ServicesController(SlotlyDbContext dbContext) : ControllerBa
     }
 
     /// <summary>Получить услугу по идентификатору.</summary>
+    [AllowAnonymous]
     [HttpGet("{id:int}", Name = "GetServiceById")]
     [ProducesResponseType(typeof(ServiceResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]

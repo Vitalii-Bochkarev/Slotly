@@ -1,3 +1,7 @@
+using Slotly.Api.Authentication;
+using Slotly.Infrastructure.Authentication;
+using Microsoft.OpenApi;
+using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Mvc;
 using Slotly.Infrastructure.Persistence;
@@ -6,6 +10,7 @@ using Slotly.Infrastructure.Bookings;
 
 var builder = WebApplication.CreateBuilder(args);
 
+builder.Services.AddSlotlyAuthentication(builder.Configuration);
 builder.Services.AddControllers();
 builder.Services.Configure<ApiBehaviorOptions>(options =>
 {
@@ -27,12 +32,26 @@ builder.Services.AddSwaggerGen(options =>
 {
     var xmlPath = Path.Combine(AppContext.BaseDirectory, "Slotly.Api.xml");
     options.IncludeXmlComments(xmlPath);
+    options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
+    {
+        Type = SecuritySchemeType.Http, Scheme = "bearer", BearerFormat = "JWT",
+        Description = "Вставьте accessToken без префикса Bearer."
+    });
+    options.OperationFilter<AuthorizeOperationFilter>();
 });
 
 var app = builder.Build();
+// Проверяем JWT до bootstrap: некорректная конфигурация не должна предварительно менять БД.
+_ = app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<JwtSettings>>().Value;
 
 app.UseExceptionHandler(errorApp => errorApp.Run(async context =>
 {
+    if (context.Features.Get<IExceptionHandlerFeature>()?.Error is BookingAccessException denied)
+    {
+        context.Response.StatusCode = denied.Authenticated ? StatusCodes.Status403Forbidden : StatusCodes.Status401Unauthorized;
+        await context.Response.WriteAsJsonAsync(new { message = denied.Authenticated ? "Недостаточно прав для операции." : "Требуется действующая аутентификация." });
+        return;
+    }
     context.Response.StatusCode = StatusCodes.Status500InternalServerError;
     await context.Response.WriteAsJsonAsync(new { message = "Внутренняя ошибка сервера." });
 }));
@@ -46,9 +65,18 @@ if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Testing"))
 
 app.UseHttpsRedirection();
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
+
+// Bootstrap не применяет миграции. Его включают явно после ручного обновления выбранной БД.
+if (app.Environment.IsDevelopment() && builder.Configuration.GetValue<bool>("AdministratorBootstrap:Enabled"))
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    await scope.ServiceProvider.GetRequiredService<AdministratorBootstrap>().RunAsync(true,
+        builder.Configuration.GetSection("AdministratorBootstrap").Get<AdministratorBootstrapOptions>()!, CancellationToken.None);
+}
 
 app.Run();
 

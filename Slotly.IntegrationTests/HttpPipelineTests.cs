@@ -60,13 +60,13 @@ public sealed class HttpPipelineTests
         using var client = factory.CreateApiClient();
         using var json = JsonDocument.Parse(await client.GetStringAsync("/swagger/v1/swagger.json"));
         var paths = json.RootElement.GetProperty("paths");
-        AssertCodes("/api/bookings/{id}", "get", "200", "400", "404");
-        AssertCodes("/api/bookings/{id}/cancel", "patch", "200", "400", "404", "409");
-        AssertCodes("/api/bookings", "get", "200", "400");
+        AssertCodes("/api/bookings/{id}", "get", "200", "400", "401", "403", "404");
+        AssertCodes("/api/bookings/{id}/cancel", "patch", "200", "400", "401", "403", "404", "409");
+        AssertCodes("/api/bookings", "get", "200", "400", "401", "403");
         AssertCodes("/api/availability", "get", "200", "400", "404", "409");
-        AssertCodes("/api/masters", "post", "201", "400");
-        AssertCodes("/api/services", "post", "201", "400");
-        AssertCodes("/api/salon/schedule/{dayOfWeek}", "put", "204", "400", "409");
+        AssertCodes("/api/masters", "post", "201", "400", "401", "403");
+        AssertCodes("/api/services", "post", "201", "400", "401", "403");
+        AssertCodes("/api/salon/schedule/{dayOfWeek}", "put", "204", "400", "401", "403", "409");
 
         void AssertCodes(string path, string method, params string[] expected) => Assert.Equal(expected,
             paths.GetProperty(path).GetProperty(method).GetProperty("responses").EnumerateObject().Select(item => item.Name).Order());
@@ -75,9 +75,6 @@ public sealed class HttpPipelineTests
     [Theory]
     [InlineData("/api/availability?masterId=0&serviceId=1&date=2030-01-07")]
     [InlineData("/api/availability?masterId=abc&serviceId=1&date=2030-01-07")]
-    [InlineData("/api/bookings?page=0")]
-    [InlineData("/api/bookings?status=Unknown")]
-    [InlineData("/api/bookings?date=2030-02-30")]
     public async Task InvalidQueries_ReturnRussian400ThroughRealModelBinding(string path)
     {
         await using var factory = Factory();
@@ -98,13 +95,53 @@ public sealed class HttpPipelineTests
     }
 
     [Fact]
-    public async Task ExcessiveServicePrice_Returns400BeforeDatabase()
+    public async Task AnonymousServiceWrite_Returns401BeforeDatabase()
     {
         await using var factory = Factory();
         using var client = factory.CreateApiClient();
         using var response = await client.PostAsync("/api/services", new StringContent(
             """{"name":"Тестовая услуга","durationMinutes":60,"price":10000000000}""", Encoding.UTF8, "application/json"));
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    /// <summary>Все фактические операции Swagger согласованы с публичным и защищённым доступом.</summary>
+    [Fact]
+    public async Task OpenApi_SecurityMatchesEveryActualControllerOperation()
+    {
+        await using var factory = Factory();
+        using var client = factory.CreateApiClient();
+        using var json = JsonDocument.Parse(await client.GetStringAsync("/swagger/v1/swagger.json"));
+        var publicOperations = new HashSet<(string, string)>
+        {
+            ("/api/auth/login", "post"), ("/api/masters", "get"), ("/api/masters/{id}", "get"),
+            ("/api/masters/{masterId}/services", "get"), ("/api/services", "get"),
+            ("/api/services/{id}", "get"), ("/api/availability", "get"), ("/api/bookings", "post")
+        };
+        Assert.Equal("http", json.RootElement.GetProperty("components").GetProperty("securitySchemes").GetProperty("Bearer").GetProperty("type").GetString());
+        foreach (var path in json.RootElement.GetProperty("paths").EnumerateObject())
+        foreach (var operation in path.Value.EnumerateObject())
+        {
+            var isPublic = publicOperations.Contains((path.Name, operation.Name));
+            var secured = operation.Value.TryGetProperty("security", out var security) && security.GetArrayLength() > 0;
+            Assert.Equal(!isPublic, secured);
+            if (!isPublic) Assert.True(operation.Value.GetProperty("responses").TryGetProperty("401", out _));
+        }
+    }
+
+    /// <summary>Плохая конфигурация останавливает настоящий host до обращения к базе.</summary>
+    [Theory]
+    [InlineData("Jwt:SigningKeyBase64", "")]
+    [InlineData("Jwt:SigningKeyBase64", "invalid-sensitive-placeholder")]
+    [InlineData("Jwt:Issuer", "")]
+    [InlineData("Jwt:Audience", "")]
+    [InlineData("Jwt:LifetimeMinutes", "0")]
+    public async Task InvalidJwtConfiguration_FailsAtHostStartupWithoutDatabase(string key, string value)
+    {
+        await using var factory = new SlotlyApiFactory("Host=unused;Database=unused;Username=unused", new ForbidDatabaseConnection(),
+            new Dictionary<string, string?> { [key] = value });
+        var error = Assert.Throws<Microsoft.Extensions.Options.OptionsValidationException>(() => factory.CreateApiClient());
+        Assert.Contains(key, error.Message);
+        Assert.DoesNotContain("invalid-sensitive-placeholder", error.Message);
     }
 
     private static SlotlyApiFactory Factory() => new("Host=unused;Database=unused;Username=unused", new ForbidDatabaseConnection());

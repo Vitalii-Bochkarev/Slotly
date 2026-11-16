@@ -1,4 +1,5 @@
 using System.Data;
+using Slotly.Infrastructure.Authentication;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Slotly.Domain.Bookings;
@@ -10,7 +11,7 @@ namespace Slotly.Infrastructure.Bookings;
 
 /// <summary>Создание и смена статуса записей. Конечную защиту от пересечений обеспечивает PostgreSQL.</summary>
 public sealed class BookingService(SlotlyDbContext dbContext, AvailabilityService availabilityService,
-    TimeProvider timeProvider, TimeZoneInfo salonTimeZone) : IBookingService
+    TimeProvider timeProvider, TimeZoneInfo salonTimeZone, ICurrentUser? currentUser = null) : IBookingService
 {
     /// <summary>Повторно проверяет доступность и сохраняет неизменяемые границы выбранной услуги.</summary>
     public async Task<BookingResult> CreateAsync(CreateBookingCommand command, CancellationToken cancellationToken)
@@ -72,17 +73,36 @@ public sealed class BookingService(SlotlyDbContext dbContext, AvailabilityServic
         }
     }
 
-    /// <summary>Находит запись с данными клиента; endpoint предназначен только для локального учебного использования.</summary>
-    public Task<Booking?> GetByIdAsync(int id, CancellationToken cancellationToken) =>
-        dbContext.Bookings.AsNoTracking().SingleOrDefaultAsync(booking => booking.Id == id, cancellationToken);
+    /// <summary>Возвращает только доступную пользователю запись; чужой идентификатор скрывается как отсутствующий.</summary>
+    public async Task<Booking?> GetByIdAsync(int id, CancellationToken cancellationToken)
+    {
+        var actor = await RequireActorAsync(cancellationToken);
+        return await AccessibleBookings(actor).SingleOrDefaultAsync(booking => booking.Id == id, cancellationToken);
+    }
+
+    private async Task<User> RequireActorAsync(CancellationToken cancellationToken)
+    {
+        var actor = currentUser is null ? null : await currentUser.GetAsync(cancellationToken);
+        if (actor is null) throw new BookingAccessException(false);
+        if (actor.Role is not (UserRole.Administrator or UserRole.Master) || actor.Role == UserRole.Master && actor.MasterId is null)
+            throw new BookingAccessException(true);
+        return actor;
+    }
+
+    private IQueryable<Booking> AccessibleBookings(User actor) => actor.Role == UserRole.Administrator
+        ? dbContext.Bookings.AsNoTracking()
+        : dbContext.Bookings.AsNoTracking().Where(booking => booking.MasterId == actor.MasterId);
 
     /// <summary>Получает страницу без имени и телефона. Число и элементы страницы читаются из одного снимка.</summary>
     public async Task<BookingPage> GetPageAsync(BookingQuery query, CancellationToken cancellationToken)
     {
+        var actor = await RequireActorAsync(cancellationToken);
+        if (actor.Role == UserRole.Master && query.MasterId is not null && query.MasterId != actor.MasterId)
+            throw new BookingAccessException(true);
         if (query.Validate() is { } error)
             throw new ArgumentException(error, nameof(query));
         await using var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken);
-        var filtered = query.ApplyFilters(dbContext.Bookings.AsNoTracking());
+        var filtered = query.ApplyFilters(AccessibleBookings(actor));
         var totalCount = await filtered.CountAsync(cancellationToken);
         var items = await query.ApplyPagination(filtered)
             .Select(booking => new BookingListItem(booking.Id, booking.MasterId, booking.ServiceId,
@@ -95,12 +115,16 @@ public sealed class BookingService(SlotlyDbContext dbContext, AvailabilityServic
     /// <summary>Атомарно отменяет или завершает подтверждённую запись; повтор возвращает тот же итоговый статус.</summary>
     public async Task<BookingResult> ChangeStatusAsync(int id, BookingStatus target, CancellationToken cancellationToken)
     {
+        var actor = await RequireActorAsync(cancellationToken);
+        if (target == BookingStatus.Completed && actor.Role != UserRole.Administrator)
+            throw new BookingAccessException(true);
         if (target is not (BookingStatus.Cancelled or BookingStatus.Completed))
             return new(BookingResultStatus.BadRequest, "Недопустимый целевой статус записи.");
 
         // Условный UPDATE предотвращает гонку cancel/complete: только один запрос изменит Confirmed.
         // Completed остаётся в предикате exclusion constraint, Cancelled освобождает интервал после UPDATE.
-        await dbContext.Bookings.Where(booking => booking.Id == id && booking.Status == BookingStatus.Confirmed)
+        // Предикат владельца входит в сам UPDATE: чужая запись не меняется даже при прямом вызове сервиса.
+        await AccessibleBookings(actor).Where(booking => booking.Id == id && booking.Status == BookingStatus.Confirmed)
             .ExecuteUpdateAsync(setters => setters.SetProperty(booking => booking.Status, target), cancellationToken);
         var current = await GetByIdAsync(id, cancellationToken);
         if (current is null)

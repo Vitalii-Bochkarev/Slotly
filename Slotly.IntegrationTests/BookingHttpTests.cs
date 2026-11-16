@@ -19,7 +19,7 @@ public sealed class BookingHttpTests(PostgresFixture fixture)
     public async Task DbContext_UsesOnlyContainerConnectionNotLocalUserSecrets()
     {
         await using var factory = fixture.CreateFactory();
-        using var client = factory.CreateApiClient();
+        using var client = await factory.CreateAdministratorClientAsync();
         using var scope = factory.Services.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<SlotlyDbContext>();
         Assert.True(string.Equals(fixture.ConnectionString, context.Database.GetConnectionString(), StringComparison.Ordinal),
@@ -32,7 +32,7 @@ public sealed class BookingHttpTests(PostgresFixture fixture)
     public async Task MasterAndServiceManagement_DeactivationAndUnlinkingKeepBookingHistory()
     {
         await using var factory = fixture.CreateFactory();
-        using var client = factory.CreateApiClient();
+        using var client = await factory.CreateAdministratorClientAsync();
         var scenario = await ApiScenario.CreateAsync(client, fixture);
         using var created = await client.PostAsJsonAsync("/api/bookings", scenario.Request());
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
@@ -69,7 +69,7 @@ public sealed class BookingHttpTests(PostgresFixture fixture)
     public async Task CreateReadListCancelAndRebook_PreserveContractAndPrivacy()
     {
         await using var factory = fixture.CreateFactory();
-        using var client = factory.CreateApiClient();
+        using var client = await factory.CreateAdministratorClientAsync();
         var scenario = await ApiScenario.CreateAsync(client, fixture);
         using var created = await client.PostAsJsonAsync("/api/bookings", scenario.Request());
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
@@ -108,7 +108,7 @@ public sealed class BookingHttpTests(PostgresFixture fixture)
     public async Task CompletedBooking_RemainsOccupiedAndCannotBeCancelled()
     {
         await using var factory = fixture.CreateFactory();
-        using var client = factory.CreateApiClient();
+        using var client = await factory.CreateAdministratorClientAsync();
         var scenario = await ApiScenario.CreateAsync(client, fixture);
         using var created = await client.PostAsJsonAsync("/api/bookings", scenario.Request());
         var booking = (await created.Content.ReadFromJsonAsync<BookingResponse>())!;
@@ -129,7 +129,7 @@ public sealed class BookingHttpTests(PostgresFixture fixture)
     public async Task ExceptionsAndBreaks_ChangeActualAvailability()
     {
         await using var factory = fixture.CreateFactory();
-        using var client = factory.CreateApiClient();
+        using var client = await factory.CreateAdministratorClientAsync();
         var scenario = await ApiScenario.CreateAsync(client, fixture);
         var masterUrl = $"/api/masters/{scenario.MasterId}/schedule-exceptions/{scenario.Date:yyyy-MM-dd}";
         using var shift = await client.PutAsJsonAsync(masterUrl, new
@@ -157,7 +157,7 @@ public sealed class BookingHttpTests(PostgresFixture fixture)
     public async Task PreviousNightShiftAndBreak_AreRespectedByBooking()
     {
         await using var factory = fixture.CreateFactory();
-        using var client = factory.CreateApiClient();
+        using var client = await factory.CreateAdministratorClientAsync();
         var scenario = await ApiScenario.CreateAsync(client, fixture);
         using var salon = await client.PutAsJsonAsync($"/api/salon/schedule-exceptions/{scenario.Date:yyyy-MM-dd}",
             new { isWorkingDay = true, startTime = "00:00", endTime = "06:00" });
@@ -178,7 +178,7 @@ public sealed class BookingHttpTests(PostgresFixture fixture)
     public async Task ValidationMissingEntitiesAndInactiveService_Return400404409()
     {
         await using var factory = fixture.CreateFactory();
-        using var client = factory.CreateApiClient();
+        using var client = await factory.CreateAdministratorClientAsync();
         var scenario = await ApiScenario.CreateAsync(client, fixture);
         using var missing = await client.GetAsync("/api/bookings/2147483647");
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
@@ -199,7 +199,7 @@ public sealed class BookingHttpTests(PostgresFixture fixture)
     public async Task ServiceDurationChange_DoesNotAlterBookingHistory()
     {
         await using var factory = fixture.CreateFactory();
-        using var client = factory.CreateApiClient();
+        using var client = await factory.CreateAdministratorClientAsync();
         var scenario = await ApiScenario.CreateAsync(client, fixture);
         using var created = await client.PostAsJsonAsync("/api/bookings", scenario.Request());
         var booking = (await created.Content.ReadFromJsonAsync<BookingResponse>())!;

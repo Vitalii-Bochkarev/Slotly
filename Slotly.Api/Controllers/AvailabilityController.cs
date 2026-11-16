@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Authorization;
+using Slotly.Api.Authentication;
 using System.Globalization;
 using Microsoft.AspNetCore.Mvc;
 using Slotly.Api.Dtos;
@@ -6,6 +8,7 @@ using Slotly.Infrastructure.Availability;
 namespace Slotly.Api.Controllers;
 
 /// <summary>Свободные варианты начала записи с учётом графика и занятости, без гарантии резервации.</summary>
+[AllowAnonymous]
 [ApiController]
 [Route("api/availability")]
 [Tags("Доступное время записи")]

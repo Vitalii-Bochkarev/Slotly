@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Authorization;
+using Slotly.Api.Authentication;
 using System.Globalization;
 using Microsoft.AspNetCore.Mvc;
 using Slotly.Api.Dtos;
@@ -6,7 +8,8 @@ using Slotly.Infrastructure.Bookings;
 
 namespace Slotly.Api.Controllers;
 
-/// <summary>Локальное учебное управление записями. Без авторизации не предназначено для публичного развёртывания.</summary>
+/// <summary>Публичное создание записи и защищённое управление с проверкой владельца в сервисе.</summary>
+[Authorize(Policy = AccessPolicies.BookingStaff)]
 [ApiController]
 [Route("api/bookings")]
 [Tags("Бронирования")]
@@ -15,7 +18,8 @@ public sealed class BookingsController(IBookingService bookingService) : Control
     /// <summary>Создать подтверждённую запись, повторно проверив график и занятость времени.</summary>
     /// <remarks>201 возвращает запись и Location. 400 означает неверные данные или прошедшее время,
     /// 404 — отсутствие мастера или услуги, 409 — недоступный интервал либо конкурентный конфликт.
-    /// Окончание вычисляет сервер. API без авторизации предназначен только для локального обучения.</remarks>
+    /// Окончание вычисляет сервер. Location ведёт на защищённый endpoint чтения записи.</remarks>
+    [AllowAnonymous]
     [HttpPost]
     [ProducesResponseType(typeof(BookingResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]
@@ -90,6 +94,7 @@ public sealed class BookingsController(IBookingService bookingService) : Control
         ChangeStatusAsync(id, BookingStatus.Cancelled, cancellationToken);
 
     /// <summary>Завершить запись. Повторное завершение возвращает 200, отменённая запись — 409.</summary>
+    [Authorize(Policy = AccessPolicies.Administrator)]
     [HttpPatch("{id:int}/complete")]
     [ProducesResponseType(typeof(BookingResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status400BadRequest)]

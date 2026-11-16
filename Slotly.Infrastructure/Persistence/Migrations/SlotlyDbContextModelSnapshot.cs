@@ -318,6 +318,56 @@ namespace Slotly.Infrastructure.Persistence.Migrations
                     b.ToTable("Services");
                 });
 
+            modelBuilder.Entity("Slotly.Domain.Entities.User", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Login")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int?>("MasterId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("NormalizedLogin")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("PasswordHash")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("Role")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MasterId")
+                        .IsUnique();
+
+                    b.HasIndex("NormalizedLogin")
+                        .IsUnique();
+
+                    b.ToTable("Users", t =>
+                        {
+                            t.HasCheckConstraint("CK_Users_Login", "length(btrim(\"Login\")) BETWEEN 3 AND 64 AND length(\"NormalizedLogin\") BETWEEN 3 AND 64");
+
+                            t.HasCheckConstraint("CK_Users_RoleMaster", "(\"Role\" = 1 AND \"MasterId\" IS NULL) OR (\"Role\" = 2 AND \"MasterId\" IS NOT NULL)");
+                        });
+                });
+
             modelBuilder.Entity("Slotly.Domain.Entities.WorkSchedule", b =>
                 {
                     b.Property<int>("Id")
@@ -406,6 +456,16 @@ namespace Slotly.Infrastructure.Persistence.Migrations
                         .HasForeignKey("MasterId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.Navigation("Master");
+                });
+
+            modelBuilder.Entity("Slotly.Domain.Entities.User", b =>
+                {
+                    b.HasOne("Slotly.Domain.Entities.Master", "Master")
+                        .WithOne()
+                        .HasForeignKey("Slotly.Domain.Entities.User", "MasterId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("Master");
                 });
