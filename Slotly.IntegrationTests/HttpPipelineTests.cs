@@ -113,7 +113,7 @@ public sealed class HttpPipelineTests
         using var json = JsonDocument.Parse(await client.GetStringAsync("/swagger/v1/swagger.json"));
         var publicOperations = new HashSet<(string, string)>
         {
-            ("/api/auth/login", "post"), ("/api/masters", "get"), ("/api/masters/{id}", "get"),
+            ("/api/salon/info", "get"), ("/api/auth/login", "post"), ("/api/masters", "get"), ("/api/masters/{id}", "get"),
             ("/api/masters/{masterId}/services", "get"), ("/api/services", "get"),
             ("/api/services/{id}", "get"), ("/api/availability", "get"), ("/api/bookings", "post")
         };
@@ -142,6 +142,20 @@ public sealed class HttpPipelineTests
         var error = Assert.Throws<Microsoft.Extensions.Options.OptionsValidationException>(() => factory.CreateApiClient());
         Assert.Contains(key, error.Message);
         Assert.DoesNotContain("invalid-sensitive-placeholder", error.Message);
+    }
+
+    /// <summary>Публичная информация доступна без JWT, не читает БД и использует внедрённые часы/зону.</summary>
+    [Fact]
+    public async Task SalonInfo_ReturnsOnlyPublicTimeMetadataWithoutAuthenticationOrDatabase()
+    {
+        await using var factory = Factory();
+        using var client = factory.CreateApiClient();
+        using var response = await client.GetAsync("/api/salon/info");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("UTC", json.RootElement.GetProperty("timeZoneId").GetString());
+        Assert.Equal("2030-01-01", json.RootElement.GetProperty("today").GetString());
+        Assert.Equal(2, json.RootElement.EnumerateObject().Count());
     }
 
     private static SlotlyApiFactory Factory() => new("Host=unused;Database=unused;Username=unused", new ForbidDatabaseConnection());

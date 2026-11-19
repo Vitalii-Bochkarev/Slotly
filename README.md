@@ -1,15 +1,51 @@
 # Slotly
 
-Учебный ASP.NET Core Backend для онлайн-записи в один салон красоты.
+Учебный сервис онлайн-записи в один салон красоты: ASP.NET Core API и Vue 3.
 Проект показывает работу с EF Core, PostgreSQL, расписаниями, транзакциями и
-конкурентными запросами. Фронтенд не входит в текущую версию.
+конкурентными запросами и публичным сценарием записи на Vue 3.
 
-**Этап 7: авторизация и роли реализуются для ручной проверки.** Administrator управляет
+**Этап 7: авторизация и роли вручную проверены пользователем.** Administrator управляет
 салоном и аккаунтами, Master читает и отменяет только свои бронирования. Каталоги,
 свободные слоты и создание записи остаются публичными. Проект учебный: используйте
 синтетические данные. Исходный план сохраняет 17 этапов; проект не объявляется завершённым.
 
 [Настройка JWT, первый администратор, полная матрица прав и проверка Swagger](docs/stage-07-auth-review.md).
+
+## Этап 8 — публичный интерфейс Vue 3
+
+Реализован `Slotly.Web`: услуга → мастер → дата/свободное время → контакты →
+проверка → подтверждение. Этап ожидает вашей ручной проверки; исходный план из
+17 этапов сохраняется. Подробные команды Windows, контракты, ограничения и
+результаты: [отчёт Vue](docs/stage-08-vue-review.md).
+
+Два терминала PowerShell. Первый — backend (существующие User Secrets не менять):
+
+```powershell
+Set-Location 'D:\Development\Projects\Slotly-fresh'
+dotnet run --project Slotly.Api --no-launch-profile -- --environment Development --urls http://localhost:5055
+```
+
+Второй — Node.js совместимой версии (проверено 24.19.0, npm 11.17.0) и frontend:
+
+```powershell
+Set-Location 'D:\Development\Projects\Slotly-fresh\Slotly.Web'
+node --version
+npm.cmd --version
+npm.cmd ci
+npm.cmd run dev
+```
+
+Откройте **http://localhost:5173/**. Остановить каждый процесс — Ctrl+C в его терминале.
+Порт 5173 фиксирован strictPort; `/api` проксируется в `http://localhost:5055`.
+Несекретный `API_PROXY_TARGET` настраивает другой origin только для dev proxy.
+Production reverse proxy настраивается отдельно; Vite proxy не входит в dist.
+Новый публичный `GET /api/salon/info` передаёт часовой пояс и дату салона.
+Контакты при конфликте сохраняются, POST автоматически не повторяется.
+
+Проверки: `npm.cmd run typecheck`, `npm.cmd test`, `npm.cmd run build` из Slotly.Web.
+Заключительный полный `npm.cmd audit` от 19.11.2026 — 0 уязвимостей.
+Пользователь подтвердил создание записи, исключение занятых интервалов, конфликт
+в двух вкладках и запись на другое время. Результаты проверок приведены в отчёте.
 
 ## Возможности
 
@@ -32,6 +68,7 @@ xUnit, Microsoft.AspNetCore.Mvc.Testing, Testcontainers и coverlet.collector.
 | Slotly.Domain | Сущности и чистые правила времени, расписаний и бронирования |
 | Slotly.Infrastructure | EF Core, конфигурация PostgreSQL и координация операций |
 | Slotly.Api | Контроллеры, DTO, DI и Swagger |
+| Slotly.Web | Публичный Vue 3/TypeScript интерфейс записи, отдельные npm-команды |
 | Slotly.Tests | Unit/component-проверки без PostgreSQL, включая тестовый стенд ошибок |
 | Slotly.IntegrationTests | Реальный HTTP pipeline и отдельная временная PostgreSQL |
 
@@ -150,7 +187,7 @@ Host тестов работает в Testing, поэтому локальные
 Последняя проверка авторизации: `dotnet build` — 0 ошибок и предупреждений;
 `dotnet test` — **324 успешно, 0 ошибок, 0 пропусков**: 284 unit/component и 40
 интеграционных (27 с PostgreSQL 18, включая конкуренцию; 13 HTTP/OpenAPI без БД).
-Ручная проверка Swagger пользователем ещё требуется.
+Ручная проверка авторизации пользователем завершена после этапа 7.
 
 Этап №7 исходного плана: [Авторизация и роли](docs/stage-07-auth-review.md).
 Прежний [quality review](docs/development-reports/stage-07-quality-review.md) — исторический
