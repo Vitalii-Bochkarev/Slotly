@@ -92,7 +92,8 @@ public class SlotlyDbContext(DbContextOptions<SlotlyDbContext> options) : DbCont
 
             entity.HasOne(masterService => masterService.Service)
                 .WithMany(service => service.MasterServices)
-                .HasForeignKey(masterService => masterService.ServiceId);
+                // Удаление услуги не должно снимать назначения каскадно, в том числе при конкурентном INSERT.
+                .HasForeignKey(masterService => masterService.ServiceId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<Service>()

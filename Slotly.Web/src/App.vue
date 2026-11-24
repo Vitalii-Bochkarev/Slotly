@@ -52,6 +52,6 @@ onMounted(() => { void booking.load() })
         </div>
       </template>
     </main>
-    <footer class="site-footer"><a href="#main-content" class="footer-brand">slotly.</a><span>Онлайн-запись доступна круглосуточно.<br />Время визита определяется графиком салона.</span><span>Выбирайте время для себя <span aria-hidden="true">✦</span></span></footer>
+    <footer class="site-footer"><RouterLink to="/staff/login">Вход для сотрудников</RouterLink><a href="#main-content" class="footer-brand">slotly.</a><span>Онлайн-запись доступна круглосуточно.<br />Время визита определяется графиком салона.</span><span>Выбирайте время для себя <span aria-hidden="true">✦</span></span></footer>
   </div>
 </template>

@@ -441,7 +441,7 @@ namespace Slotly.Infrastructure.Persistence.Migrations
                     b.HasOne("Slotly.Domain.Entities.Service", "Service")
                         .WithMany("MasterServices")
                         .HasForeignKey("ServiceId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
                     b.Navigation("Master");

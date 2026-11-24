@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Slotly.Api.Authentication;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Slotly.Api.Dtos;
 using Slotly.Domain.Entities;
 using Slotly.Infrastructure.Persistence;
@@ -111,6 +112,60 @@ public sealed class ServicesController(SlotlyDbContext dbContext) : ControllerBa
 
         service.IsActive = false;
         await dbContext.SaveChangesAsync();
+        return NoContent();
+    }
+
+    /// <summary>Повторно активировать существующую услугу без изменения ID, назначений и других справочников.</summary>
+    [HttpPatch("{id:int}/activate", Name = "ActivateService")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> ActivateAsync(int id, CancellationToken cancellationToken)
+    {
+        var changed = await dbContext.Services.Where(service => service.Id == id)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(service => service.IsActive, true), cancellationToken);
+        return changed == 0 ? NotFound(new { message = "Услуга не найдена." }) : NoContent();
+    }
+
+    /// <summary>Окончательно удалить только неактивную услугу без записей любого статуса и назначений мастерам.</summary>
+    /// <remarks>409 объясняет причину запрета. Связи не снимаются автоматически; история никогда не удаляется каскадно.</remarks>
+    [HttpDelete("{id:int}/permanent", Name = "PermanentlyDeleteService")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> DeletePermanentlyAsync(int id, CancellationToken cancellationToken)
+    {
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        // FOR UPDATE сериализует активацию/удаление и конфликтует с KEY SHARE при проверке FK нового
+        // назначения или бронирования. Проверки и DELETE выполняются под одной блокировкой строки.
+        var services = await dbContext.Services.FromSqlInterpolated(
+            $"SELECT * FROM \"Services\" WHERE \"Id\" = {id} FOR UPDATE").ToListAsync(cancellationToken);
+        var service = services.SingleOrDefault();
+        if (service is null)
+            return NotFound(new { message = "Услуга не найдена." });
+        if (service.IsActive)
+            return Conflict(new { message = "Сначала деактивируйте услугу." });
+        if (await dbContext.Bookings.AnyAsync(booking => booking.ServiceId == id, cancellationToken))
+            return Conflict(new { message = "Услуга используется в записях." });
+        if (await dbContext.MasterServices.AnyAsync(link => link.ServiceId == id, cancellationToken))
+            return Conflict(new { message = "Сначала снимите назначения услуги мастерам." });
+
+        dbContext.Services.Remove(service);
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception) when (exception.InnerException is PostgresException
+            { SqlState: PostgresErrorCodes.ForeignKeyViolation or PostgresErrorCodes.RestrictViolation } postgres
+            && postgres.ConstraintName is "FK_Bookings_Services_ServiceId" or "FK_MasterServices_Services_ServiceId")
+        {
+            // Exists даёт понятную раннюю ошибку, но не заменяет RESTRICT в БД.
+            // Отклонённый DELETE полностью откатывается; данные и имена constraints наружу не выдаются.
+            await transaction.RollbackAsync(cancellationToken);
+            var reason = postgres.ConstraintName == "FK_Bookings_Services_ServiceId"
+                ? "Услуга используется в записях." : "Сначала снимите назначения услуги мастерам.";
+            return Conflict(new { message = reason });
+        }
         return NoContent();
     }
 

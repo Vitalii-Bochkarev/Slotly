@@ -111,6 +111,18 @@ public sealed class MastersController(SlotlyDbContext dbContext) : ControllerBas
         return NoContent();
     }
 
+    /// <summary>Повторно активировать существующего мастера, сохранив его ID, назначения и расписания.</summary>
+    /// <remarks>Меняется только IsActive мастера. Связанный User, его активность и права остаются прежними.</remarks>
+    [HttpPatch("{id:int}/activate", Name = "ActivateMaster")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ErrorResponse), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> ActivateAsync(int id, CancellationToken cancellationToken)
+    {
+        var changed = await dbContext.Masters.Where(master => master.Id == id)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(master => master.IsActive, true), cancellationToken);
+        return changed == 0 ? NotFound(new { message = "Мастер не найден." }) : NoContent();
+    }
+
     /// <summary>Получить услуги мастера.</summary>
     [AllowAnonymous]
     [HttpGet("{masterId:int}/services", Name = "GetMasterServices")]
