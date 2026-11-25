@@ -1,0 +1,22 @@
+name: slotly-rabbitmq-stage10
+services:
+  rabbitmq:
+    image: rabbitmq:4.4.1-management
+    hostname: slotly-rabbitmq
+    ports:
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: ${SLOTLY_RABBITMQ_USER:?Set local broker username}
+      RABBITMQ_DEFAULT_PASS: ${SLOTLY_RABBITMQ_PASSWORD:?Set local broker password}
+      RABBITMQ_DEFAULT_VHOST: slotly
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_running"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+volumes:
+  rabbitmq-data:

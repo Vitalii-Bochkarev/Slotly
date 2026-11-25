@@ -10,10 +10,12 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.12" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
+    <PackageReference Include="RabbitMQ.Client" Version="7.3.0" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Slotly.Domain\Slotly.Domain.csproj" />
+    <ProjectReference Include="..\Slotly.Contracts\Slotly.Contracts.csproj" />
   </ItemGroup>
 
 </Project>

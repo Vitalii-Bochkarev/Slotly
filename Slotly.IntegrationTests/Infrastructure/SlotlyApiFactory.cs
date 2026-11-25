@@ -17,7 +17,7 @@ using Slotly.Infrastructure.Persistence;
 namespace Slotly.IntegrationTests.Infrastructure;
 
 /// <summary>Настоящий API с тестовым соединением и фиксированными часами; бизнес-сервисы не подменяются.</summary>
-public sealed class SlotlyApiFactory(string connectionString, IInterceptor? interceptor = null, IReadOnlyDictionary<string, string?>? settings = null) : WebApplicationFactory<Program>
+public sealed class SlotlyApiFactory(string connectionString, IInterceptor? interceptor = null, IReadOnlyDictionary<string, string?>? settings = null, Slotly.Infrastructure.Messaging.IBookingEventPublisher? eventPublisher = null) : WebApplicationFactory<Program>
 {
     // Каждый host получает отдельный случайный ключ, не читаемый из User Secrets разработчика.
     public string SigningKeyBase64 { get; } = Convert.ToBase64String(RandomNumberGenerator.GetBytes(64));
@@ -34,6 +34,7 @@ public sealed class SlotlyApiFactory(string connectionString, IInterceptor? inte
         builder.UseSetting("Jwt:Audience", "Slotly.IntegrationTests.Api");
         builder.UseSetting("Jwt:LifetimeMinutes", "30");
         builder.UseSetting("AdministratorBootstrap:Enabled", "false");
+        builder.UseSetting("RabbitMq:Enabled", "false");
         if (settings is not null)
             foreach (var setting in settings) builder.UseSetting(setting.Key, setting.Value);
         builder.UseSetting("ConnectionStrings:DefaultConnection", connectionString);
@@ -50,6 +51,11 @@ public sealed class SlotlyApiFactory(string connectionString, IInterceptor? inte
                 if (interceptor is not null)
                     options.AddInterceptors(interceptor);
             });
+            if (eventPublisher is not null)
+            {
+                services.RemoveAll<Slotly.Infrastructure.Messaging.IBookingEventPublisher>();
+                services.AddSingleton(eventPublisher);
+            }
             services.RemoveAll<TimeProvider>();
             services.AddSingleton(Clock);
             services.RemoveAll<TimeZoneInfo>();

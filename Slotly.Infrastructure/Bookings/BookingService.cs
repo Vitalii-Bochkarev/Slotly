@@ -1,4 +1,6 @@
 using System.Data;
+using Slotly.Contracts;
+using Slotly.Infrastructure.Messaging;
 using Slotly.Infrastructure.Authentication;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -11,7 +13,7 @@ namespace Slotly.Infrastructure.Bookings;
 
 /// <summary>Создание и смена статуса записей. Конечную защиту от пересечений обеспечивает PostgreSQL.</summary>
 public sealed class BookingService(SlotlyDbContext dbContext, AvailabilityService availabilityService,
-    TimeProvider timeProvider, TimeZoneInfo salonTimeZone, ICurrentUser? currentUser = null) : IBookingService
+    TimeProvider timeProvider, TimeZoneInfo salonTimeZone, ICurrentUser? currentUser = null, BookingEventDispatcher? events = null) : IBookingService
 {
     /// <summary>Повторно проверяет доступность и сохраняет неизменяемые границы выбранной услуги.</summary>
     public async Task<BookingResult> CreateAsync(CreateBookingCommand command, CancellationToken cancellationToken)
@@ -52,7 +54,6 @@ public sealed class BookingService(SlotlyDbContext dbContext, AvailabilityServic
             dbContext.Bookings.Add(booking);
             await dbContext.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
-            return new(BookingResultStatus.Success, Booking: booking);
         }
         catch (Exception exception) when (IsExpectedBookingConflict(exception))
         {
@@ -71,6 +72,11 @@ public sealed class BookingService(SlotlyDbContext dbContext, AvailabilityServic
             // DETAIL ограничения не возвращаем: он может содержать данные конфликтующих строк.
             return new(BookingResultStatus.Conflict, "Время уже занято или данные изменились. Обновите свободные слоты и повторите запрос.");
         }
+        // await using завершён: ни соединение с RabbitMQ, ни confirm не удерживают транзакцию PostgreSQL.
+        if (events is not null)
+            await events.PublishAfterCommitAsync(new BookingCreated(Guid.NewGuid(), timeProvider.GetUtcNow().ToUniversalTime(),
+                booking!.Id, booking.MasterId, booking.ServiceId));
+        return new(BookingResultStatus.Success, Booking: booking);
     }
 
     /// <summary>Возвращает только доступную пользователю запись; чужой идентификатор скрывается как отсутствующий.</summary>
@@ -124,8 +130,26 @@ public sealed class BookingService(SlotlyDbContext dbContext, AvailabilityServic
         // Условный UPDATE предотвращает гонку cancel/complete: только один запрос изменит Confirmed.
         // Completed остаётся в предикате exclusion constraint, Cancelled освобождает интервал после UPDATE.
         // Предикат владельца входит в сам UPDATE: чужая запись не меняется даже при прямом вызове сервиса.
-        await AccessibleBookings(actor).Where(booking => booking.Id == id && booking.Status == BookingStatus.Confirmed)
+        var snapshot = await GetByIdAsync(id, cancellationToken);
+        if (snapshot is null)
+            return new(BookingResultStatus.NotFound, "Запись не найдена.");
+        var changed = await AccessibleBookings(actor).Where(booking => booking.Id == id && booking.Status == BookingStatus.Confirmed)
             .ExecuteUpdateAsync(setters => setters.SetProperty(booking => booking.Status, target), cancellationToken);
+        if (changed == 1)
+        {
+            // ExecuteUpdate завершил собственную транзакцию. Только победитель условного UPDATE выпускает факт.
+            snapshot.Status = target;
+            if (events is not null)
+            {
+                var eventId = Guid.NewGuid();
+                var occurred = timeProvider.GetUtcNow().ToUniversalTime();
+                BookingEvent message = target == BookingStatus.Cancelled
+                    ? new BookingCancelled(eventId, occurred, snapshot.Id, snapshot.MasterId, snapshot.ServiceId)
+                    : new BookingCompleted(eventId, occurred, snapshot.Id, snapshot.MasterId, snapshot.ServiceId);
+                await events.PublishAfterCommitAsync(message);
+            }
+            return new(BookingResultStatus.Success, Booking: snapshot);
+        }
         var current = await GetByIdAsync(id, cancellationToken);
         if (current is null)
             return new(BookingResultStatus.NotFound, "Запись не найдена.");

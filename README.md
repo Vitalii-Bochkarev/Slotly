@@ -65,8 +65,25 @@ Production reverse proxy настраивается отдельно; Vite proxy
 а /api направлять в backend. Vite dev server делает это локально.
 
 [Отчёт этапа 9: маршруты, решения, проверки и пошаговый сценарий](docs/stage-09-panel-review.md).
-Этап 9 готов к пользовательской проверке; следующий этап — **10. RabbitMQ**.
+Этап 9 завершён и зафиксирован пользователем. Этап 10 описан ниже.
 Проект остаётся в разработке.
+
+## Этап 10 — RabbitMQ
+
+Добавлены контракты BookingCreated/Cancelled/Completed и прямая публикация после
+фиксации PostgreSQL. RabbitMQ по умолчанию выключен (`RabbitMq:Enabled=false`),
+старый запуск не требует брокера. Отдельный `compose.rabbitmq.yml` поднимает только
+RabbitMQ 4.4.1 с management UI и loopback-портами 5672/15672; реквизиты задаются
+локально. RabbitMQ.Client закреплён на 7.3.0, используются async API, persistent
+сообщения, confirms и mandatory. Consumer/Worker пока отсутствует.
+
+Сбой брокера сохраняет успешный HTTP-результат уже записанной Booking, но событие
+может потеряться. Надёжная доставка через Transactional Outbox запланирована на этап 13.
+Ручная проверка этапа 10 подтверждена пользователем: все три события получены,
+записи сохраняются при недоступном брокере, сообщения переживают перезапуск,
+публикация новых событий восстанавливается без перезапуска API.
+[Отчёт этапа 10 и точные PowerShell-команды](docs/stage-10-rabbitmq-review.md).
+После проверки этапа 10 следующий этап — **11. .NET Worker**.
 
 ## Возможности
 
@@ -87,6 +104,7 @@ xUnit, Microsoft.AspNetCore.Mvc.Testing, Testcontainers и coverlet.collector.
 
 | Проект | Назначение |
 | --- | --- |
+| Slotly.Contracts | Независимые JSON-контракты событий для API и будущего Worker |
 | Slotly.Domain | Сущности и чистые правила времени, расписаний и бронирования |
 | Slotly.Infrastructure | EF Core, конфигурация PostgreSQL и координация операций |
 | Slotly.Api | Контроллеры, DTO, DI и Swagger |

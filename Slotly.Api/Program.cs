@@ -1,3 +1,4 @@
+using Slotly.Infrastructure.Messaging;
 using Slotly.Api.Authentication;
 using Slotly.Infrastructure.Authentication;
 using Microsoft.OpenApi;
@@ -11,6 +12,7 @@ using Slotly.Infrastructure.Bookings;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddSlotlyAuthentication(builder.Configuration);
+builder.Services.AddBookingMessaging(builder.Configuration);
 builder.Services.AddControllers();
 builder.Services.Configure<ApiBehaviorOptions>(options =>
 {
@@ -41,6 +43,8 @@ builder.Services.AddSwaggerGen(options =>
 });
 
 var app = builder.Build();
+// Ранняя валидация настроек/однократная диагностика no-op, без подключения к брокеру.
+_ = app.Services.GetRequiredService<IBookingEventPublisher>();
 // Проверяем JWT до bootstrap: некорректная конфигурация не должна предварительно менять БД.
 _ = app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<JwtSettings>>().Value;
 
