@@ -17,6 +17,7 @@
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
+    <ProjectReference Include="../Slotly.Worker/Slotly.Worker.csproj" />
     <ProjectReference Include="../Slotly.Api/Slotly.Api.csproj" />
   </ItemGroup>
 </Project>

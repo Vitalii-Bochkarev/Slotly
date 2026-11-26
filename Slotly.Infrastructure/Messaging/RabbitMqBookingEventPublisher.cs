@@ -11,9 +11,9 @@ public sealed class RabbitMqBookingEventPublisher(IOptions<RabbitMqOptions> opti
     ILogger<RabbitMqBookingEventPublisher> logger) : IBookingEventPublisher, IAsyncDisposable
 {
     /// <summary>Durable topic exchange принимает события и маршрутизирует по имени факта.</summary>
-    public const string Exchange = "slotly.events";
+    public const string Exchange = BookingEventTopology.Exchange;
     /// <summary>Durable classic queue сохраняет события для будущего Worker; single-node не обеспечивает HA.</summary>
-    public const string Queue = "slotly.booking-events";
+    public const string Queue = BookingEventTopology.Queue;
     private readonly SemaphoreSlim gate = new(1, 1);
     private IConnection? connection;
     private IChannel? channel;
@@ -66,10 +66,7 @@ public sealed class RabbitMqBookingEventPublisher(IOptions<RabbitMqOptions> opti
             publisherConfirmationsEnabled: true, publisherConfirmationTrackingEnabled: true), token);
         // Повторное объявление безопасно только для совпадающих параметров. 406 — ошибка,
         // а не повод удалять существующую очередь и её данные.
-        await channel.ExchangeDeclareAsync(Exchange, ExchangeType.Topic, durable: true, autoDelete: false, cancellationToken: token);
-        await channel.QueueDeclareAsync(Queue, durable: true, exclusive: false, autoDelete: false,
-            arguments: new Dictionary<string, object?> { ["x-queue-type"] = "classic" }, cancellationToken: token);
-        await channel.QueueBindAsync(Queue, Exchange, "booking.*", cancellationToken: token);
+        await BookingEventTopology.DeclareAsync(channel, token);
     }
 
     private async Task ResetAsync()
