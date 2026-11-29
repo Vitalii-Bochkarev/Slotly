@@ -1,4 +1,6 @@
 using System.Data;
+using Microsoft.Extensions.Options;
+using Slotly.Infrastructure.Telegram;
 using Slotly.Contracts;
 using Slotly.Infrastructure.Messaging;
 using Slotly.Infrastructure.Authentication;
@@ -13,7 +15,8 @@ namespace Slotly.Infrastructure.Bookings;
 
 /// <summary>Создание и смена статуса записей. Конечную защиту от пересечений обеспечивает PostgreSQL.</summary>
 public sealed class BookingService(SlotlyDbContext dbContext, AvailabilityService availabilityService,
-    TimeProvider timeProvider, TimeZoneInfo salonTimeZone, ICurrentUser? currentUser = null, BookingEventDispatcher? events = null) : IBookingService
+    TimeProvider timeProvider, TimeZoneInfo salonTimeZone, ICurrentUser? currentUser = null, BookingEventDispatcher? events = null,
+    IOptions<TelegramOptions>? telegram = null) : IBookingService
 {
     /// <summary>Повторно проверяет доступность и сохраняет неизменяемые границы выбранной услуги.</summary>
     public async Task<BookingResult> CreateAsync(CreateBookingCommand command, CancellationToken cancellationToken)
@@ -27,6 +30,8 @@ public sealed class BookingService(SlotlyDbContext dbContext, AvailabilityServic
             return new(BookingResultStatus.BadRequest, error);
 
         Booking? booking = null;
+        string? telegramLink = null;
+        TelegramLinkToken? linkToken = null;
         try
         {
             // 40001 и 40P01 могут прийти не только при INSERT, но и при чтении/COMMIT. Поэтому try охватывает
@@ -52,6 +57,11 @@ public sealed class BookingService(SlotlyDbContext dbContext, AvailabilityServic
             booking = BookingRules.Create(command.MasterId, command.ServiceId, command.ClientName,
                 command.ClientPhone, command.Date, slot, now);
             dbContext.Bookings.Add(booking);
+            if (telegram?.Value is { Enabled: true } options)
+            {
+                (telegramLink, linkToken) = TelegramToken.Issue(booking, now, options);
+                dbContext.TelegramLinkTokens.Add(linkToken);
+            }
             await dbContext.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
@@ -60,6 +70,8 @@ public sealed class BookingService(SlotlyDbContext dbContext, AvailabilityServic
             // К этому моменту await using уже освободил транзакцию. Npgsql.DisposeAsync откатывает
             // только ещё активную транзакцию без токена отменённого HTTP-запроса. После 40001 при COMMIT
             // сервер мог уже завершить её: дополнительный RollbackAsync тогда бросил бы InvalidOperationException.
+            if (linkToken is not null)
+                dbContext.Entry(linkToken).State = EntityState.Detached;
             if (booking is not null)
                 dbContext.Entry(booking).State = EntityState.Detached;
 
@@ -76,7 +88,7 @@ public sealed class BookingService(SlotlyDbContext dbContext, AvailabilityServic
         if (events is not null)
             await events.PublishAfterCommitAsync(new BookingCreated(Guid.NewGuid(), timeProvider.GetUtcNow().ToUniversalTime(),
                 booking!.Id, booking.MasterId, booking.ServiceId));
-        return new(BookingResultStatus.Success, Booking: booking);
+        return new(BookingResultStatus.Success, Booking: booking, TelegramLink: telegramLink);
     }
 
     /// <summary>Возвращает только доступную пользователю запись; чужой идентификатор скрывается как отсутствующий.</summary>
@@ -184,7 +196,7 @@ public sealed record CreateBookingCommand(int MasterId, int ServiceId, string Cl
 public enum BookingResultStatus { Success, BadRequest, NotFound, Conflict }
 
 /// <summary>Запись либо безопасное сообщение об ошибке.</summary>
-public sealed record BookingResult(BookingResultStatus Status, string? Message = null, Booking? Booking = null);
+public sealed record BookingResult(BookingResultStatus Status, string? Message = null, Booking? Booking = null, string? TelegramLink = null);
 
 /// <summary>Краткая запись без персональных данных клиента.</summary>
 public sealed record BookingListItem(int Id, int MasterId, int ServiceId, DateOnly Date,

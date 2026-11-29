@@ -1,4 +1,6 @@
 using Slotly.Contracts;
+using Microsoft.Extensions.Options;
+using Slotly.Infrastructure.Telegram;
 
 namespace Slotly.Worker.Handlers;
 
@@ -13,38 +15,47 @@ internal interface IBookingHandler
 }
 
 /// <summary>Общий формат журнала успешно обработанных событий.</summary>
-internal abstract class LoggingBookingHandler(ILogger logger) : IBookingHandler
+internal abstract class LoggingBookingHandler(ILogger logger, IServiceScopeFactory? scopes,
+    IOptions<TelegramOptions>? telegram) : IBookingHandler
 {
     /// <inheritdoc />
     public abstract string EventType { get; }
 
     /// <inheritdoc />
-    public Task HandleAsync(BookingEvent message, CancellationToken cancellationToken)
+    public async Task HandleAsync(BookingEvent message, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (telegram?.Value.Enabled == true && scopes is not null)
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<TelegramBookingService>()
+                .ReconcileAsync(message.BookingId, cancellationToken);
+        }
         logger.LogInformation(
             "Booking event processed: EventId={EventId} EventType={EventType} BookingId={BookingId} MasterId={MasterId} ServiceId={ServiceId} Result={Result}",
             message.EventId, message.EventType, message.BookingId, message.MasterId, message.ServiceId, "processed");
-        return Task.CompletedTask;
     }
 }
 
 /// <summary>Обрабатывает факт создания записи.</summary>
-internal sealed class BookingCreatedHandler(ILogger<BookingCreatedHandler> logger) : LoggingBookingHandler(logger)
+internal sealed class BookingCreatedHandler(ILogger<BookingCreatedHandler> logger,
+    IServiceScopeFactory? scopes = null, IOptions<TelegramOptions>? telegram = null) : LoggingBookingHandler(logger, scopes, telegram)
 {
     /// <inheritdoc />
     public override string EventType => "booking.created";
 }
 
 /// <summary>Обрабатывает факт отмены записи.</summary>
-internal sealed class BookingCancelledHandler(ILogger<BookingCancelledHandler> logger) : LoggingBookingHandler(logger)
+internal sealed class BookingCancelledHandler(ILogger<BookingCancelledHandler> logger,
+    IServiceScopeFactory? scopes = null, IOptions<TelegramOptions>? telegram = null) : LoggingBookingHandler(logger, scopes, telegram)
 {
     /// <inheritdoc />
     public override string EventType => "booking.cancelled";
 }
 
 /// <summary>Обрабатывает факт завершения записи.</summary>
-internal sealed class BookingCompletedHandler(ILogger<BookingCompletedHandler> logger) : LoggingBookingHandler(logger)
+internal sealed class BookingCompletedHandler(ILogger<BookingCompletedHandler> logger,
+    IServiceScopeFactory? scopes = null, IOptions<TelegramOptions>? telegram = null) : LoggingBookingHandler(logger, scopes, telegram)
 {
     /// <inheritdoc />
     public override string EventType => "booking.completed";

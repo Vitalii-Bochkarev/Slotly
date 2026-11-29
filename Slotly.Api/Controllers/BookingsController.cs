@@ -36,7 +36,8 @@ public sealed class BookingsController(IBookingService bookingService) : Control
             request.ClientName ?? string.Empty, request.ClientPhone ?? string.Empty, date, start), cancellationToken);
         if (result.Status != BookingResultStatus.Success)
             return ToError(result);
-        var response = ToResponse(result.Booking!);
+        if (result.TelegramLink is not null) Response.Headers.CacheControl = "no-store";
+        var response = ToResponse(result.Booking!) with { TelegramLink = result.TelegramLink };
         return CreatedAtRoute("GetBookingById", new { id = response.Id }, response);
     }
 

@@ -35,6 +35,7 @@ public sealed class SlotlyApiFactory(string connectionString, IInterceptor? inte
         builder.UseSetting("Jwt:LifetimeMinutes", "30");
         builder.UseSetting("AdministratorBootstrap:Enabled", "false");
         builder.UseSetting("RabbitMq:Enabled", "false");
+        builder.UseSetting("Telegram:Enabled", "false");
         if (settings is not null)
             foreach (var setting in settings) builder.UseSetting(setting.Key, setting.Value);
         builder.UseSetting("ConnectionStrings:DefaultConnection", connectionString);

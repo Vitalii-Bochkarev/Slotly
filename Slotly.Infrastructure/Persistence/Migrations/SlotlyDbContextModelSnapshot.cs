@@ -411,6 +411,87 @@ namespace Slotly.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Slotly.Infrastructure.Telegram.BookingNotification", b =>
+                {
+                    b.Property<int>("BookingId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid?>("LeaseId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("LeaseUntilUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("ScheduledAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("SentAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.HasKey("BookingId", "Kind");
+
+                    b.HasIndex("Status", "ScheduledAtUtc", "LeaseUntilUtc");
+
+                    b.ToTable("BookingNotifications");
+                });
+
+            modelBuilder.Entity("Slotly.Infrastructure.Telegram.TelegramBookingLink", b =>
+                {
+                    b.Property<int>("BookingId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("DisabledAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("LinkedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("TelegramChatId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("BookingId");
+
+                    b.HasIndex("TelegramChatId");
+
+                    b.ToTable("TelegramBookingLinks");
+                });
+
+            modelBuilder.Entity("Slotly.Infrastructure.Telegram.TelegramLinkToken", b =>
+                {
+                    b.Property<int>("BookingId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("ExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset?>("UsedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("BookingId");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
+
+                    b.ToTable("TelegramLinkTokens");
+                });
+
             modelBuilder.Entity("Slotly.Domain.Entities.Booking", b =>
                 {
                     b.HasOne("Slotly.Domain.Entities.Master", "Master")
@@ -479,6 +560,39 @@ namespace Slotly.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Master");
+                });
+
+            modelBuilder.Entity("Slotly.Infrastructure.Telegram.BookingNotification", b =>
+                {
+                    b.HasOne("Slotly.Domain.Entities.Booking", "Booking")
+                        .WithMany()
+                        .HasForeignKey("BookingId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Booking");
+                });
+
+            modelBuilder.Entity("Slotly.Infrastructure.Telegram.TelegramBookingLink", b =>
+                {
+                    b.HasOne("Slotly.Domain.Entities.Booking", "Booking")
+                        .WithOne()
+                        .HasForeignKey("Slotly.Infrastructure.Telegram.TelegramBookingLink", "BookingId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Booking");
+                });
+
+            modelBuilder.Entity("Slotly.Infrastructure.Telegram.TelegramLinkToken", b =>
+                {
+                    b.HasOne("Slotly.Domain.Entities.Booking", "Booking")
+                        .WithOne()
+                        .HasForeignKey("Slotly.Infrastructure.Telegram.TelegramLinkToken", "BookingId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Booking");
                 });
 
             modelBuilder.Entity("Slotly.Domain.Entities.Master", b =>

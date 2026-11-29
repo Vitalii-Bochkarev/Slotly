@@ -11,7 +11,7 @@ export interface Availability { date: string; masterId: number; serviceId: numbe
 /** Только поля существующего BookingRequest; JWT публичной записи не нужен. */
 export interface BookingRequest { masterId: number; serviceId: number; clientName: string; clientPhone: string; date: string; startTime: string }
 /** Ответ созданной записи используется напрямую, без перехода на защищённый Location. */
-export interface Booking extends BookingRequest { id: number; endTime: string; status: number; createdAtUtc: string }
+export interface Booking extends BookingRequest { id: number; endTime: string; status: number; createdAtUtc: string; telegramLink?: string }
 /** Зависимость сценария позволяет тестировать реальные переходы без записи в пользовательскую БД. */
 export interface SalonApi {
   info(signal: AbortSignal): Promise<SalonInfo>

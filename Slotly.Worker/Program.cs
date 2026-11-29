@@ -1,5 +1,6 @@
 using Slotly.Worker.Configuration;
 using Slotly.Worker.Consumers;
+using Slotly.Worker.Telegram;
 
 namespace Slotly.Worker;
 
@@ -11,6 +12,7 @@ internal static class Program
     {
         var builder = Host.CreateApplicationBuilder(args);
         builder.Services.AddBookingConsumer(builder.Configuration);
+        builder.Services.AddTelegramWorker(builder.Configuration);
         var host = builder.Build();
         var consumer = host.Services.GetRequiredService<BookingConsumer>();
         await host.RunAsync();

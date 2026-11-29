@@ -10,6 +10,7 @@ using Slotly.Infrastructure.Availability;
 using Slotly.Infrastructure.Bookings;
 
 var builder = WebApplication.CreateBuilder(args);
+Slotly.Infrastructure.Telegram.TelegramOptions.Register(builder.Services, builder.Configuration);
 
 builder.Services.AddSlotlyAuthentication(builder.Configuration);
 builder.Services.AddBookingMessaging(builder.Configuration);

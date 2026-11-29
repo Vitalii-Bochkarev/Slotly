@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Slotly.Domain.Entities;
+using Slotly.Infrastructure.Telegram;
 
 namespace Slotly.Infrastructure.Persistence;
 
@@ -14,6 +15,12 @@ public class SlotlyDbContext(DbContextOptions<SlotlyDbContext> options) : DbCont
     public DbSet<SalonScheduleException> SalonScheduleExceptions => Set<SalonScheduleException>();
     public DbSet<User> Users => Set<User>();
     public DbSet<Booking> Bookings => Set<Booking>();
+    /// <summary>Одноразовые права привязки, представленные хешами.</summary>
+    public DbSet<TelegramLinkToken> TelegramLinkTokens => Set<TelegramLinkToken>();
+    /// <summary>Привязки приватного чата к записям.</summary>
+    public DbSet<TelegramBookingLink> TelegramBookingLinks => Set<TelegramBookingLink>();
+    /// <summary>Задания отправки и история обработки.</summary>
+    public DbSet<BookingNotification> BookingNotifications => Set<BookingNotification>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -21,6 +28,7 @@ public class SlotlyDbContext(DbContextOptions<SlotlyDbContext> options) : DbCont
         modelBuilder.HasPostgresExtension("btree_gist");
         modelBuilder.ApplyConfiguration(new BookingConfiguration());
         modelBuilder.ApplyConfiguration(new UserConfiguration());
+        TelegramModel.Configure(modelBuilder);
 
         const string salonHoursConstraint = "(\"IsWorkingDay\" AND \"StartTime\" IS NOT NULL AND \"EndTime\" IS NOT NULL "
             + "AND \"StartTime\" < \"EndTime\" AND \"EndTime\" < TIME '24:00:00') "
