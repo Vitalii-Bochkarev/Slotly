@@ -411,6 +411,68 @@ namespace Slotly.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Slotly.Infrastructure.Messaging.BookingOutboxEvent", b =>
+                {
+                    b.Property<Guid>("EventId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("BookingId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<Guid?>("LeaseId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("LeaseUntilUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("MasterId")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("NextAttemptAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("OccurredAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("PublishedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("ServiceId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("EventId");
+
+                    b.HasIndex("BookingId");
+
+                    b.HasIndex("NextAttemptAtUtc", "LeaseUntilUtc")
+                        .HasFilter("\"PublishedAtUtc\" IS NULL");
+
+                    b.ToTable("BookingOutboxEvents");
+                });
+
+            modelBuilder.Entity("Slotly.Infrastructure.Messaging.ProcessedBookingEvent", b =>
+                {
+                    b.Property<Guid>("EventId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("ProcessedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("EventId");
+
+                    b.ToTable("ProcessedBookingEvents");
+                });
+
             modelBuilder.Entity("Slotly.Infrastructure.Telegram.BookingNotification", b =>
                 {
                     b.Property<int>("BookingId")
@@ -560,6 +622,17 @@ namespace Slotly.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Master");
+                });
+
+            modelBuilder.Entity("Slotly.Infrastructure.Messaging.BookingOutboxEvent", b =>
+                {
+                    b.HasOne("Slotly.Domain.Entities.Booking", "Booking")
+                        .WithMany()
+                        .HasForeignKey("BookingId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Booking");
                 });
 
             modelBuilder.Entity("Slotly.Infrastructure.Telegram.BookingNotification", b =>

@@ -18,6 +18,12 @@ internal sealed class WorkerRabbitMqOptions : RabbitMqOptions
 
     /// <summary>Срок завершения текущей обработки при остановке в секундах.</summary>
     public int DrainTimeoutSeconds { get; set; } = 10;
+
+    /// <summary>Общий лимит попыток при временном сбое одной доставки.</summary>
+    public int HandlerMaxAttempts { get; set; } = 3;
+
+    /// <summary>Начальная задержка повтора обработчика в миллисекундах.</summary>
+    public int HandlerRetryDelayMilliseconds { get; set; } = 1000;
 }
 
 /// <summary>Регистрирует типизированные настройки и единственную фоновую службу.</summary>
@@ -31,7 +37,8 @@ internal static class WorkerRegistration
                 && o.Port is > 0 and <= 65535 && !string.IsNullOrWhiteSpace(o.VirtualHost)
                 && !string.IsNullOrWhiteSpace(o.UserName) && !string.IsNullOrWhiteSpace(o.Password)
                 && o.PrefetchCount is >= 1 and <= 128 && o.ConnectionTimeoutSeconds is >= 1 and <= 30
-                && o.ReconnectDelaySeconds is >= 1 and <= 30 && o.DrainTimeoutSeconds is >= 1 and <= 30),
+                && o.ReconnectDelaySeconds is >= 1 and <= 30 && o.DrainTimeoutSeconds is >= 1 and <= 30
+                && o.HandlerMaxAttempts is >= 1 and <= 6 && o.HandlerRetryDelayMilliseconds is >= 50 and <= 10000),
                 "Некорректна секция RabbitMq. Проверьте адрес, реквизиты, PrefetchCount (1–128) и сроки (1–30 секунд).")
             .ValidateOnStart();
         services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(40));

@@ -17,11 +17,15 @@ using Slotly.Infrastructure.Persistence;
 namespace Slotly.IntegrationTests.Infrastructure;
 
 /// <summary>Настоящий API с тестовым соединением и фиксированными часами; бизнес-сервисы не подменяются.</summary>
-public sealed class SlotlyApiFactory(string connectionString, IInterceptor? interceptor = null, IReadOnlyDictionary<string, string?>? settings = null, Slotly.Infrastructure.Messaging.IBookingEventPublisher? eventPublisher = null) : WebApplicationFactory<Program>
+public sealed class SlotlyApiFactory(string connectionString, IInterceptor? interceptor = null, IReadOnlyDictionary<string, string?>? settings = null) : WebApplicationFactory<Program>
 {
     // Каждый host получает отдельный случайный ключ, не читаемый из User Secrets разработчика.
     public string SigningKeyBase64 { get; } = Convert.ToBase64String(RandomNumberGenerator.GetBytes(64));
-    public TimeProvider Clock { get; } = new TestClock();
+    private readonly TestClock clock = new();
+    public TimeProvider Clock => clock;
+
+    /// <summary>Продвигает часы для проверки планирования без реального ожидания.</summary>
+    public void AdvanceClock(TimeSpan amount) => clock.Advance(amount);
 
     /// <summary>Сохраняет middleware и Swagger приложения, заменяя исключительно инфраструктурные настройки теста.</summary>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -52,11 +56,6 @@ public sealed class SlotlyApiFactory(string connectionString, IInterceptor? inte
                 if (interceptor is not null)
                     options.AddInterceptors(interceptor);
             });
-            if (eventPublisher is not null)
-            {
-                services.RemoveAll<Slotly.Infrastructure.Messaging.IBookingEventPublisher>();
-                services.AddSingleton(eventPublisher);
-            }
             services.RemoveAll<TimeProvider>();
             services.AddSingleton(Clock);
             services.RemoveAll<TimeZoneInfo>();
@@ -94,6 +93,8 @@ public sealed class SlotlyApiFactory(string connectionString, IInterceptor? inte
 
     private sealed class TestClock : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => new(2030, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        private long ticks = new DateTimeOffset(2030, 1, 1, 0, 0, 0, TimeSpan.Zero).Ticks;
+        public override DateTimeOffset GetUtcNow() => new(Interlocked.Read(ref ticks), TimeSpan.Zero);
+        public void Advance(TimeSpan amount) => Interlocked.Add(ref ticks, amount.Ticks);
     }
 }

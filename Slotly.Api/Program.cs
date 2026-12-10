@@ -2,7 +2,8 @@ using Slotly.Infrastructure.Messaging;
 using Slotly.Api.Authentication;
 using Slotly.Infrastructure.Authentication;
 using Microsoft.OpenApi;
-using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.Extensions.Options;
+using Slotly.Api;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Mvc;
 using Slotly.Infrastructure.Persistence;
@@ -21,7 +22,7 @@ builder.Services.Configure<ApiBehaviorOptions>(options =>
         new BadRequestObjectResult(new { message = "Некорректный формат данных запроса." });
 });
 builder.Services.AddDbContext<SlotlyDbContext>(options =>
-    options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection")));
+    options.UseNpgsql(PostgresConnectionSettings.Require(builder.Configuration.GetConnectionString("DefaultConnection"))));
 builder.Services.AddScoped<AvailabilityService>();
 builder.Services.AddSingleton(TimeProvider.System);
 // Часовой пояс одного салона задаётся конфигурацией, а не часовым поясом компьютера с API.
@@ -44,22 +45,12 @@ builder.Services.AddSwaggerGen(options =>
 });
 
 var app = builder.Build();
-// Ранняя валидация настроек/однократная диагностика no-op, без подключения к брокеру.
+// Host обычно валидирует options при Run, но bootstrap выполняется раньше и может писать в БД.
+app.Services.GetRequiredService<IStartupValidator>().Validate();
+_ = PostgresConnectionSettings.Require(app.Configuration.GetConnectionString("DefaultConnection"));
 _ = app.Services.GetRequiredService<IBookingEventPublisher>();
-// Проверяем JWT до bootstrap: некорректная конфигурация не должна предварительно менять БД.
-_ = app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<JwtSettings>>().Value;
 
-app.UseExceptionHandler(errorApp => errorApp.Run(async context =>
-{
-    if (context.Features.Get<IExceptionHandlerFeature>()?.Error is BookingAccessException denied)
-    {
-        context.Response.StatusCode = denied.Authenticated ? StatusCodes.Status403Forbidden : StatusCodes.Status401Unauthorized;
-        await context.Response.WriteAsJsonAsync(new { message = denied.Authenticated ? "Недостаточно прав для операции." : "Требуется действующая аутентификация." });
-        return;
-    }
-    context.Response.StatusCode = StatusCodes.Status500InternalServerError;
-    await context.Response.WriteAsJsonAsync(new { message = "Внутренняя ошибка сервера." });
-}));
+app.UseSafeApiErrors();
 
 // Тестовый host проверяет настоящий OpenAPI в Testing без автоматической загрузки Development User Secrets.
 if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Testing"))

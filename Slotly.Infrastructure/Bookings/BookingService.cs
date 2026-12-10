@@ -1,7 +1,6 @@
 using System.Data;
 using Microsoft.Extensions.Options;
 using Slotly.Infrastructure.Telegram;
-using Slotly.Contracts;
 using Slotly.Infrastructure.Messaging;
 using Slotly.Infrastructure.Authentication;
 using Microsoft.EntityFrameworkCore;
@@ -15,7 +14,7 @@ namespace Slotly.Infrastructure.Bookings;
 
 /// <summary>Создание и смена статуса записей. Конечную защиту от пересечений обеспечивает PostgreSQL.</summary>
 public sealed class BookingService(SlotlyDbContext dbContext, AvailabilityService availabilityService,
-    TimeProvider timeProvider, TimeZoneInfo salonTimeZone, ICurrentUser? currentUser = null, BookingEventDispatcher? events = null,
+    TimeProvider timeProvider, TimeZoneInfo salonTimeZone, ICurrentUser? currentUser = null,
     IOptions<TelegramOptions>? telegram = null) : IBookingService
 {
     /// <summary>Повторно проверяет доступность и сохраняет неизменяемые границы выбранной услуги.</summary>
@@ -32,6 +31,7 @@ public sealed class BookingService(SlotlyDbContext dbContext, AvailabilityServic
         Booking? booking = null;
         string? telegramLink = null;
         TelegramLinkToken? linkToken = null;
+        BookingOutboxEvent? fact = null;
         try
         {
             // 40001 и 40P01 могут прийти не только при INSERT, но и при чтении/COMMIT. Поэтому try охватывает
@@ -57,6 +57,8 @@ public sealed class BookingService(SlotlyDbContext dbContext, AvailabilityServic
             booking = BookingRules.Create(command.MasterId, command.ServiceId, command.ClientName,
                 command.ClientPhone, command.Date, slot, now);
             dbContext.Bookings.Add(booking);
+            fact = BookingOutboxEvent.Capture(booking, "booking.created", now);
+            dbContext.BookingOutboxEvents.Add(fact);
             if (telegram?.Value is { Enabled: true } options)
             {
                 (telegramLink, linkToken) = TelegramToken.Issue(booking, now, options);
@@ -70,6 +72,8 @@ public sealed class BookingService(SlotlyDbContext dbContext, AvailabilityServic
             // К этому моменту await using уже освободил транзакцию. Npgsql.DisposeAsync откатывает
             // только ещё активную транзакцию без токена отменённого HTTP-запроса. После 40001 при COMMIT
             // сервер мог уже завершить её: дополнительный RollbackAsync тогда бросил бы InvalidOperationException.
+            if (fact is not null)
+                dbContext.Entry(fact).State = EntityState.Detached;
             if (linkToken is not null)
                 dbContext.Entry(linkToken).State = EntityState.Detached;
             if (booking is not null)
@@ -84,10 +88,6 @@ public sealed class BookingService(SlotlyDbContext dbContext, AvailabilityServic
             // DETAIL ограничения не возвращаем: он может содержать данные конфликтующих строк.
             return new(BookingResultStatus.Conflict, "Время уже занято или данные изменились. Обновите свободные слоты и повторите запрос.");
         }
-        // await using завершён: ни соединение с RabbitMQ, ни confirm не удерживают транзакцию PostgreSQL.
-        if (events is not null)
-            await events.PublishAfterCommitAsync(new BookingCreated(Guid.NewGuid(), timeProvider.GetUtcNow().ToUniversalTime(),
-                booking!.Id, booking.MasterId, booking.ServiceId));
         return new(BookingResultStatus.Success, Booking: booking, TelegramLink: telegramLink);
     }
 
@@ -142,27 +142,25 @@ public sealed class BookingService(SlotlyDbContext dbContext, AvailabilityServic
         // Условный UPDATE предотвращает гонку cancel/complete: только один запрос изменит Confirmed.
         // Completed остаётся в предикате exclusion constraint, Cancelled освобождает интервал после UPDATE.
         // Предикат владельца входит в сам UPDATE: чужая запись не меняется даже при прямом вызове сервиса.
-        var snapshot = await GetByIdAsync(id, cancellationToken);
+        // Один и тот же серверный предикат владения применяется к снимку, UPDATE и чтению после гонки.
+        var owned = AccessibleBookings(actor).Where(booking => booking.Id == id);
+        var snapshot = await owned.SingleOrDefaultAsync(cancellationToken);
         if (snapshot is null)
             return new(BookingResultStatus.NotFound, "Запись не найдена.");
-        var changed = await AccessibleBookings(actor).Where(booking => booking.Id == id && booking.Status == BookingStatus.Confirmed)
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        var changed = await owned.Where(booking => booking.Status == BookingStatus.Confirmed)
             .ExecuteUpdateAsync(setters => setters.SetProperty(booking => booking.Status, target), cancellationToken);
         if (changed == 1)
         {
-            // ExecuteUpdate завершил собственную транзакцию. Только победитель условного UPDATE выпускает факт.
+            // Условный UPDATE и INSERT факта фиксируются вместе. Только победитель гонки пишет событие.
             snapshot.Status = target;
-            if (events is not null)
-            {
-                var eventId = Guid.NewGuid();
-                var occurred = timeProvider.GetUtcNow().ToUniversalTime();
-                BookingEvent message = target == BookingStatus.Cancelled
-                    ? new BookingCancelled(eventId, occurred, snapshot.Id, snapshot.MasterId, snapshot.ServiceId)
-                    : new BookingCompleted(eventId, occurred, snapshot.Id, snapshot.MasterId, snapshot.ServiceId);
-                await events.PublishAfterCommitAsync(message);
-            }
+            var kind = target == BookingStatus.Cancelled ? "booking.cancelled" : "booking.completed";
+            dbContext.BookingOutboxEvents.Add(BookingOutboxEvent.Capture(snapshot, kind, timeProvider.GetUtcNow()));
+            await dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
             return new(BookingResultStatus.Success, Booking: snapshot);
         }
-        var current = await GetByIdAsync(id, cancellationToken);
+        var current = await owned.SingleOrDefaultAsync(cancellationToken);
         if (current is null)
             return new(BookingResultStatus.NotFound, "Запись не найдена.");
         return BookingRules.CanChangeStatus(current.Status, target)

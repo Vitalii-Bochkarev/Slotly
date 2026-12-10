@@ -8,6 +8,7 @@ namespace Slotly.Api.Controllers;
 
 /// <summary>Аутентификация подтверждает личность; разрешения на операции определяют policies и сервисы.</summary>
 [ApiController]
+[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [Route("api/auth")]
 [Tags("Авторизация")]
 public sealed class AuthController(UserAccountService accounts, JwtTokenService tokens, ICurrentUser currentUser) : ControllerBase

@@ -99,6 +99,7 @@ public sealed class AuthenticationTests(PostgresFixture fixture)
         using var client = factory.CreateApiClient();
         using var response = await client.PostAsJsonAsync("/api/auth/login", new LoginRequest("  " + account.User.Login.ToUpperInvariant() + " ", account.Password));
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
         var login = (await response.Content.ReadFromJsonAsync<LoginResponse>())!;
         Assert.Equal("Bearer", login.TokenType);
         Assert.Equal(factory.Clock.GetUtcNow().AddMinutes(30), login.ExpiresAtUtc);
@@ -221,6 +222,7 @@ public sealed class AuthenticationTests(PostgresFixture fixture)
         using var ownCreated = await visitor.PostAsJsonAsync("/api/bookings", own.Request());
         using var otherCreated = await visitor.PostAsJsonAsync("/api/bookings", other.Request());
         Assert.Equal(HttpStatusCode.Created, ownCreated.StatusCode); // Публичное создание сохранено.
+        Assert.True(ownCreated.Headers.CacheControl?.NoStore);
         var ownBooking = (await ownCreated.Content.ReadFromJsonAsync<BookingResponse>())!;
         var otherBooking = (await otherCreated.Content.ReadFromJsonAsync<BookingResponse>())!;
         using var master = factory.CreateApiClient();
@@ -228,10 +230,13 @@ public sealed class AuthenticationTests(PostgresFixture fixture)
         var token = await LoginAsync(master, account); Authorize(master, token);
         using var ownRead = await master.GetAsync($"/api/bookings/{ownBooking.Id}");
         Assert.Equal(HttpStatusCode.OK, ownRead.StatusCode);
+        Assert.True(ownRead.Headers.CacheControl?.NoStore);
         using var otherRead = await master.GetAsync($"/api/bookings/{otherBooking.Id}");
         using var otherCancel = await master.PatchAsync($"/api/bookings/{otherBooking.Id}/cancel", null);
         Assert.Equal(HttpStatusCode.NotFound, otherRead.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, otherCancel.StatusCode);
+        using (var state = fixture.CreateContext())
+            Assert.False(await state.BookingOutboxEvents.AnyAsync(e => e.BookingId == otherBooking.Id && e.EventType == "booking.cancelled"));
         using var swappedList = await master.GetAsync($"/api/bookings?masterId={other.MasterId}");
         Assert.Equal(HttpStatusCode.Forbidden, swappedList.StatusCode);
         var page = (await master.GetFromJsonAsync<BookingPageResponse>("/api/bookings"))!;

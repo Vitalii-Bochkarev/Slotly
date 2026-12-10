@@ -46,6 +46,15 @@ public sealed class TelegramBookingService(SlotlyDbContext db, TimeProvider cloc
     public async Task ReconcileAsync(int bookingId, CancellationToken token)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(token);
+        await ReconcileInTransactionAsync(bookingId, token);
+        await transaction.CommitAsync(token);
+    }
+
+    /// <summary>Применяет эффект события в транзакции inbox, общей для отметки и заданий Telegram.</summary>
+    public async Task ReconcileInTransactionAsync(int bookingId, CancellationToken token)
+    {
+        if (db.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("Reconciliation requires a transaction.");
         var booking = await LockBookingAsync(bookingId, token);
         if (booking is null) return;
         var link = await db.TelegramBookingLinks.AsNoTracking().SingleOrDefaultAsync(x => x.BookingId == bookingId, token);
@@ -68,7 +77,6 @@ public sealed class TelegramBookingService(SlotlyDbContext db, TimeProvider cloc
         }
 
         await db.SaveChangesAsync(token);
-        await transaction.CommitAsync(token);
     }
 
     /// <summary>Отключает текущий чат и отменяет его ожидающие задания без удаления истории.</summary>

@@ -1,0 +1,7 @@
+services:
+  api:
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      AdministratorBootstrap__Enabled: "true"
+      AdministratorBootstrap__Login: "${SLOTLY_BOOTSTRAP_LOGIN:?Set SLOTLY_BOOTSTRAP_LOGIN}"
+      AdministratorBootstrap__Password: "${SLOTLY_BOOTSTRAP_PASSWORD:?Set SLOTLY_BOOTSTRAP_PASSWORD}"

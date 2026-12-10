@@ -11,6 +11,9 @@ public static class BookingEventTopology
     /// <summary>Durable classic queue РїРѕС‚СЂРµР±РёС‚РµР»СЏ СЃРѕР±С‹С‚РёР№ Р·Р°РїРёСЃРё.</summary>
     public const string Queue = "slotly.booking-events";
 
+    /// <summary>Очередь сообщений, которые Worker не смог применить.</summary>
+    public const string DeadLetterQueue = "slotly.booking-events.dlq";
+
     /// <summary>РћР±СЉСЏРІР»СЏРµС‚ exchange, РѕС‡РµСЂРµРґСЊ Рё binding. РљРѕРЅС„Р»РёРєС‚ РїР°СЂР°РјРµС‚СЂРѕРІ РІРѕР·РІСЂР°С‰Р°РµС‚ РѕС€РёР±РєСѓ Р±СЂРѕРєРµСЂР°.</summary>
     public static async Task DeclareAsync(IChannel channel, CancellationToken cancellationToken)
     {

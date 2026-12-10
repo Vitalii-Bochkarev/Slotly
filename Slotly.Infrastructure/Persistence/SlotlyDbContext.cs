@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Slotly.Domain.Entities;
 using Slotly.Infrastructure.Telegram;
+using Slotly.Infrastructure.Messaging;
 
 namespace Slotly.Infrastructure.Persistence;
 
@@ -15,6 +16,10 @@ public class SlotlyDbContext(DbContextOptions<SlotlyDbContext> options) : DbCont
     public DbSet<SalonScheduleException> SalonScheduleExceptions => Set<SalonScheduleException>();
     public DbSet<User> Users => Set<User>();
     public DbSet<Booking> Bookings => Set<Booking>();
+    /// <summary>Долговечные исходящие события бронирования.</summary>
+    public DbSet<BookingOutboxEvent> BookingOutboxEvents => Set<BookingOutboxEvent>();
+    /// <summary>Успешно применённые входящие события.</summary>
+    public DbSet<ProcessedBookingEvent> ProcessedBookingEvents => Set<ProcessedBookingEvent>();
     /// <summary>Одноразовые права привязки, представленные хешами.</summary>
     public DbSet<TelegramLinkToken> TelegramLinkTokens => Set<TelegramLinkToken>();
     /// <summary>Привязки приватного чата к записям.</summary>
@@ -29,6 +34,14 @@ public class SlotlyDbContext(DbContextOptions<SlotlyDbContext> options) : DbCont
         modelBuilder.ApplyConfiguration(new BookingConfiguration());
         modelBuilder.ApplyConfiguration(new UserConfiguration());
         TelegramModel.Configure(modelBuilder);
+        modelBuilder.Entity<BookingOutboxEvent>(entity =>
+        {
+            entity.HasKey(x => x.EventId);
+            entity.HasOne(x => x.Booking).WithMany().HasForeignKey(x => x.BookingId).OnDelete(DeleteBehavior.Restrict);
+            entity.Property(x => x.EventType).HasMaxLength(32);
+            entity.HasIndex(x => new { x.NextAttemptAtUtc, x.LeaseUntilUtc }).HasFilter("\"PublishedAtUtc\" IS NULL");
+        });
+        modelBuilder.Entity<ProcessedBookingEvent>().HasKey(x => x.EventId);
 
         const string salonHoursConstraint = "(\"IsWorkingDay\" AND \"StartTime\" IS NOT NULL AND \"EndTime\" IS NOT NULL "
             + "AND \"StartTime\" < \"EndTime\" AND \"EndTime\" < TIME '24:00:00') "

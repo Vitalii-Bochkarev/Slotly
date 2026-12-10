@@ -88,6 +88,7 @@ public sealed class TelegramBookingTests(PostgresFixture fixture)
         var cancelledEvent = new BookingCancelled(Guid.NewGuid(), now, booking.Id, booking.MasterId, booking.ServiceId);
         await cancelled.HandleAsync(cancelledEvent, NoCancel);
         await cancelled.HandleAsync(cancelledEvent, NoCancel);
+        Assert.Equal(1, await db.ProcessedBookingEvents.CountAsync(x => x.EventId == cancelledEvent.EventId));
         Assert.Single(await db.BookingNotifications.AsNoTracking().Where(x => x.BookingId == booking.Id
             && x.Status == NotificationStatus.Pending && x.Kind == NotificationKind.Cancellation).ToListAsync());
         Assert.Equal(2, await db.BookingNotifications.CountAsync(x => x.BookingId == booking.Id
@@ -185,6 +186,7 @@ public sealed class TelegramBookingTests(PostgresFixture fixture)
                 builder.Services.AddSingleton<TimeProvider>(clock);
                 builder.Services.AddSingleton(TimeZoneInfo.Utc);
                 builder.Services.AddScoped<TelegramBookingService>();
+                builder.Services.AddScoped<Slotly.Infrastructure.Messaging.BookingInbox>();
                 return builder.Build();
             }
 

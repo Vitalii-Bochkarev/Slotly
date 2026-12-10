@@ -1,4 +1,5 @@
 using Slotly.Contracts;
+using Slotly.Infrastructure.Messaging;
 using Microsoft.Extensions.Options;
 using Slotly.Infrastructure.Telegram;
 
@@ -25,15 +26,25 @@ internal abstract class LoggingBookingHandler(ILogger logger, IServiceScopeFacto
     public async Task HandleAsync(BookingEvent message, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (telegram?.Value.Enabled == true && scopes is not null)
+        var applied = true;
+        if (scopes is not null)
         {
             await using var scope = scopes.CreateAsyncScope();
-            await scope.ServiceProvider.GetRequiredService<TelegramBookingService>()
-                .ReconcileAsync(message.BookingId, cancellationToken);
+            var provider = scope.ServiceProvider;
+            if (provider.GetService<BookingInbox>() is { } inbox)
+            {
+                applied = await inbox.ApplyAsync(message, token => telegram?.Value.Enabled == true
+                    ? provider.GetRequiredService<TelegramBookingService>().ReconcileInTransactionAsync(message.BookingId, token)
+                    : Task.CompletedTask, cancellationToken);
+            }
+            else if (telegram?.Value.Enabled == true)
+            {
+                throw new InvalidOperationException("Booking inbox is required for Telegram.");
+            }
         }
         logger.LogInformation(
             "Booking event processed: EventId={EventId} EventType={EventType} BookingId={BookingId} MasterId={MasterId} ServiceId={ServiceId} Result={Result}",
-            message.EventId, message.EventType, message.BookingId, message.MasterId, message.ServiceId, "processed");
+            message.EventId, message.EventType, message.BookingId, message.MasterId, message.ServiceId, applied ? "processed" : "duplicate");
     }
 }
 

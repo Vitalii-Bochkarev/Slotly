@@ -47,7 +47,7 @@ internal sealed class BookingConsumer(IOptions<WorkerRabbitMqOptions> options, D
                 Fail("topology-conflict");
                 return;
             }
-            catch (Exception error) when (error is BrokerUnreachableException or OperationInterruptedException
+            catch (Exception error) when (error is BrokerUnreachableException or PublishException or OperationInterruptedException
                 or AlreadyClosedException or IOException or TimeoutException or OperationCanceledException
                 or System.Net.Sockets.SocketException)
             {
@@ -81,8 +81,12 @@ internal sealed class BookingConsumer(IOptions<WorkerRabbitMqOptions> options, D
         IChannel? channel = null;
         try
         {
-            channel = await connection.CreateChannelAsync(cancellationToken: setup.Token);
+            channel = await connection.CreateChannelAsync(new CreateChannelOptions(
+                publisherConfirmationsEnabled: true, publisherConfirmationTrackingEnabled: true), setup.Token);
             await BookingEventTopology.DeclareAsync(channel, setup.Token);
+            await channel.QueueDeclareAsync(BookingEventTopology.DeadLetterQueue, durable: true, exclusive: false,
+                autoDelete: false, arguments: new Dictionary<string, object?> { ["x-queue-type"] = "classic" },
+                cancellationToken: setup.Token);
             await channel.BasicQosAsync(prefetchSize: 0, prefetchCount: settings.PrefetchCount, global: false, setup.Token);
             return await ConsumeAsync(channel, settings, setup.Token, stop);
         }
@@ -165,7 +169,7 @@ internal sealed class BookingConsumer(IOptions<WorkerRabbitMqOptions> options, D
                     handling.Cancel();
                     // Не запускаем новую подписку, пока прежний обработчик выполняет прикладную работу.
                     using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(settings.DrainTimeoutSeconds));
-                    try { return await result.WaitAsync(deadline.Token) != Disposition.HandlerFailed; }
+                    try { await result.WaitAsync(deadline.Token); return true; }
                     catch (OperationCanceledException) when (deadline.IsCancellationRequested) { return false; }
                 }
 
@@ -174,15 +178,14 @@ internal sealed class BookingConsumer(IOptions<WorkerRabbitMqOptions> options, D
                     // BasicCancel прекращает новые доставки. Успешный текущий Handler всё ещё может получить ACK.
                     await channel.BasicCancelAsync(tag, noWait: false, drain.Token);
                     var disposition = await result.WaitAsync(drain.Token);
-                    await SettleAsync(channel, delivery.Tag, disposition, drain.Token);
-                    return disposition != Disposition.HandlerFailed;
+                    await SettleAsync(channel, delivery, disposition, drain.Token);
+                    return true;
                 }
 
                 var outcome = await result;
-                if (outcome == Disposition.HandlerFailed) return false;
                 using var settlement = CancellationTokenSource.CreateLinkedTokenSource(drain.Token);
                 settlement.CancelAfter(TimeSpan.FromSeconds(settings.ConnectionTimeoutSeconds));
-                await SettleAsync(channel, delivery.Tag, outcome, settlement.Token);
+                await SettleAsync(channel, delivery, outcome, settlement.Token);
             }
 
             if (stop.IsCancellationRequested && channel.IsOpen)
@@ -204,10 +207,27 @@ internal sealed class BookingConsumer(IOptions<WorkerRabbitMqOptions> options, D
         }
     }
 
-    private static async Task SettleAsync(IChannel channel, ulong tag, Disposition outcome, CancellationToken token)
+    private static async Task SettleAsync(IChannel channel, Delivery delivery, Disposition outcome, CancellationToken token)
     {
-        if (outcome == Disposition.Ack) await channel.BasicAckAsync(tag, multiple: false, token);
-        if (outcome == Disposition.Reject) await channel.BasicNackAsync(tag, multiple: false, requeue: false, token);
+        if (outcome == Disposition.Interrupted) return;
+        if (outcome != Disposition.Ack)
+        {
+            // Основную очередь можно использовать без изменения аргументов. До confirm DLQ оригинал остаётся unacked.
+            var properties = new BasicProperties
+            {
+                Persistent = true, MessageId = delivery.MessageId, Type = delivery.Type,
+                ContentType = delivery.ContentType, ContentEncoding = delivery.ContentEncoding,
+                Headers = new Dictionary<string, object?>
+                {
+                    ["x-slotly-reason"] = outcome.ToString(),
+                    ["x-slotly-routing-key"] = delivery.RoutingKey,
+                    ["x-slotly-body-omitted"] = delivery.Oversized
+                }
+            };
+            await channel.BasicPublishAsync("", BookingEventTopology.DeadLetterQueue, mandatory: true,
+                properties, delivery.Body, token);
+        }
+        await channel.BasicAckAsync(delivery.Tag, multiple: false, token);
     }
 
     private async Task CloseAsync(IConnection connection, IChannel? channel)

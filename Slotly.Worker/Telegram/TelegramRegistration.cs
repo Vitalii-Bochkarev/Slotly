@@ -11,13 +11,19 @@ internal static class TelegramRegistration
     internal static void AddTelegramWorker(this IServiceCollection services, IConfiguration configuration)
     {
         TelegramOptions.Register(services, configuration, worker: true);
-        var connection = configuration.GetConnectionString("DefaultConnection");
-        services.AddOptions<TelegramOptions>().Validate(o => !o.Enabled || !string.IsNullOrWhiteSpace(connection),
-            "Для Telegram Worker требуется ConnectionStrings:DefaultConnection.");
+        var connection = PostgresConnectionSettings.Sanitize(configuration.GetConnectionString("DefaultConnection"));
+        var zoneValid = TimeZoneInfo.TryFindSystemTimeZoneById(configuration["Salon:TimeZoneId"] ?? "Asia/Barnaul", out var zone);
+        services.AddOptions<TelegramOptions>()
+            .Validate(o => !o.Enabled || connection is not null, "Некорректен ConnectionStrings:DefaultConnection для Telegram.")
+            .Validate(o => !o.Enabled || zoneValid, "Некорректен Salon:TimeZoneId для Telegram.");
+        services.AddOptions<Slotly.Worker.Configuration.WorkerRabbitMqOptions>()
+            .Validate(o => !o.Enabled || connection is not null,
+                "Некорректен ConnectionStrings:DefaultConnection для Inbox Worker.");
         services.AddDbContext<SlotlyDbContext>(options => options.UseNpgsql(connection));
         services.AddSingleton<TimeProvider>(TimeProvider.System);
-        services.AddSingleton(_ => TimeZoneInfo.FindSystemTimeZoneById(configuration["Salon:TimeZoneId"] ?? "Asia/Barnaul"));
+        services.AddSingleton(_ => zone ?? throw new InvalidOperationException("Некорректен Salon:TimeZoneId для Telegram."));
         services.AddScoped<TelegramBookingService>();
+        services.AddScoped<Slotly.Infrastructure.Messaging.BookingInbox>();
         services.AddScoped<NotificationQueue>();
         services.AddScoped<TelegramCommands>();
         // Нет HttpClientFactory logging. Запрещаем редиректы и исключаем передачу трейс-заголовков.

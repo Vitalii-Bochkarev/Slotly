@@ -18,7 +18,7 @@ namespace Slotly.IntegrationTests;
 [Collection("RabbitMQ")]
 public sealed class BookingWorkerTests(RabbitMqFixture fixture)
 {
-    /// <summary>Три события доходят до штатных обработчиков, некорректный JSON удаляется без повторной доставки.</summary>
+    /// <summary>Три события доходят до обработчиков, некорректный JSON сохраняется в DLQ.</summary>
     [RabbitMqFact]
     public async Task ProcessesThreeEventsAndRejectsMalformedDelivery()
     {
@@ -55,6 +55,9 @@ public sealed class BookingWorkerTests(RabbitMqFixture fixture)
         }
         Assert.Equal(0u, await channel.MessageCountAsync(BookingEventTopology.Queue));
         Assert.Equal(0u, (await channel.QueueDeclarePassiveAsync(BookingEventTopology.Queue)).ConsumerCount);
+        var rejected = await ReadDeadLetterAsync(channel);
+        Assert.Equal(id.ToString(), rejected.BasicProperties.MessageId);
+        Assert.Equal("{", Encoding.UTF8.GetString(rejected.Body.Span));
     }
 
     /// <summary>Подключается после первоначального отказа и восстанавливает единственную подписку после обрыва.</summary>
@@ -102,8 +105,7 @@ public sealed class BookingWorkerTests(RabbitMqFixture fixture)
         finally { finish.TrySetResult(); }
         await stopping;
         Assert.Equal(1, handler.Calls);
-        var message = await channel.BasicGetAsync(BookingEventTopology.Queue, autoAck: false);
-        Assert.NotNull(message);
+        var message = await ReceiveAsync(channel, BookingEventTopology.Queue, autoAck: false);
         Assert.Equal(second.ToString(), message.BasicProperties.MessageId);
         Assert.NotEqual(first.ToString(), message.BasicProperties.MessageId);
         await channel.BasicAckAsync(message.DeliveryTag, multiple: false);
@@ -125,22 +127,51 @@ public sealed class BookingWorkerTests(RabbitMqFixture fixture)
         Assert.Equal(1, handler.Calls);
     }
 
-    /// <summary>Ошибка обработки останавливает хост и возвращает доставку без немедленного повторного получения.</summary>
+    /// <summary>Временный сбой повторяется с задержкой, исчерпание попыток отправляет оригинал в DLQ.</summary>
     [RabbitMqFact]
-    public async Task HandlerFailureStopsWorkerAndRequeuesWithoutLoop()
+    public async Task TransientFailureRetriesAndExhaustedDeliveryGoesToDlq()
     {
-        var handler = new TestHandler(_ => throw new InvalidOperationException("synthetic"));
+        var attempts = 0;
+        var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var handler = new TestHandler(_ =>
+        {
+            var attempt = Interlocked.Increment(ref attempts);
+            if (attempt != 2) throw new TimeoutException("synthetic");
+            completed.TrySetResult();
+            return Task.CompletedTask;
+        });
         var logs = new WorkerLogs();
         using var host = CreateHost(logs, handler);
         await host.StartAsync();
-        var consumer = host.Services.GetRequiredService<BookingConsumer>();
-        var id = await PublishCreatedAsync();
-        await UntilAsync(() => Task.FromResult(host.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping.IsCancellationRequested));
+        await PublishCreatedAsync();
+        await completed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(2, handler.Calls);
+
+        var failed = await PublishCreatedAsync();
+        await using var observer = await OpenObserverAsync();
+        await using var channel = observer.Channel;
+        var rejected = await ReadDeadLetterAsync(channel);
+        Assert.Equal(failed.ToString(), rejected.BasicProperties.MessageId);
+        var reason = Assert.IsType<byte[]>(rejected.BasicProperties.Headers!["x-slotly-reason"]);
+        Assert.Equal("RetriesExhausted", Encoding.UTF8.GetString(reason));
         await host.StopAsync();
-        Assert.True(consumer.Failed);
-        Assert.Equal(1, handler.Calls);
-        Assert.Equal(1, logs.Count("handler-failed"));
-        await AssertRedeliveryAsync(id);
+        Assert.Equal(5, handler.Calls);
+        Assert.Equal(3, logs.Count("Booking handler retry"));
+        Assert.Equal(0u, await channel.MessageCountAsync(BookingEventTopology.Queue));
+    }
+
+    private static Task<BasicGetResult> ReadDeadLetterAsync(IChannel channel) =>
+        ReceiveAsync(channel, BookingEventTopology.DeadLetterQueue, autoAck: true);
+
+    private static async Task<BasicGetResult> ReceiveAsync(IChannel channel, string queue, bool autoAck)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        while (true)
+        {
+            var result = await channel.BasicGetAsync(queue, autoAck, timeout.Token);
+            if (result is not null) return result;
+            await Task.Delay(50, timeout.Token);
+        }
     }
 
     private IHost CreateHost(WorkerLogs logs, IBookingHandler? handler = null, int drainSeconds = 10)
@@ -153,6 +184,7 @@ public sealed class BookingWorkerTests(RabbitMqFixture fixture)
             ["RabbitMq:Port"] = options.Port.ToString(), ["RabbitMq:VirtualHost"] = options.VirtualHost,
             ["RabbitMq:UserName"] = options.UserName, ["RabbitMq:Password"] = options.Password,
             ["RabbitMq:PrefetchCount"] = "4", ["RabbitMq:ConnectionTimeoutSeconds"] = "3",
+            ["RabbitMq:HandlerRetryDelayMilliseconds"] = "50",
             ["RabbitMq:ReconnectDelaySeconds"] = "1", ["RabbitMq:DrainTimeoutSeconds"] = drainSeconds.ToString()
         });
         builder.Logging.AddProvider(logs);
@@ -204,8 +236,7 @@ public sealed class BookingWorkerTests(RabbitMqFixture fixture)
     {
         await using var observer = await OpenObserverAsync();
         await using var channel = observer.Channel;
-        var delivery = await channel.BasicGetAsync(BookingEventTopology.Queue, autoAck: false);
-        Assert.NotNull(delivery);
+        var delivery = await ReceiveAsync(channel, BookingEventTopology.Queue, autoAck: false);
         Assert.True(delivery.Redelivered);
         Assert.Equal(id.ToString(), delivery.BasicProperties.MessageId);
         await channel.BasicAckAsync(delivery.DeliveryTag, multiple: false);

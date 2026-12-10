@@ -8,6 +8,10 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Configuration.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
+using System.Collections.Concurrent;
 using Slotly.Infrastructure.Persistence;
 using Slotly.IntegrationTests.Infrastructure;
 
@@ -156,6 +160,73 @@ public sealed class HttpPipelineTests
         Assert.Equal("UTC", json.RootElement.GetProperty("timeZoneId").GetString());
         Assert.Equal("2030-01-01", json.RootElement.GetProperty("today").GetString());
         Assert.Equal(2, json.RootElement.EnumerateObject().Count());
+    }
+
+    /// <summary>Ошибка сохраняет безопасный контракт и оставляет только диагностический тип и TraceId.</summary>
+    [Fact]
+    public async Task InternalFailureDoesNotLeakExceptionTextToResponseOrLogs()
+    {
+        await using var factory = Factory();
+        using var logs = new FailureLogs();
+        using var configured = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<TimeProvider>();
+            services.AddSingleton<TimeProvider, FailingClock>();
+            services.AddLogging(logging => logging.AddProvider(logs));
+        }));
+        using var client = configured.CreateClient();
+        using var response = await client.GetAsync("/api/salon/info");
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("Внутренняя ошибка сервера.", body.RootElement.GetProperty("message").GetString());
+        var entry = Assert.Single(logs.Entries, x => x.StartsWith("Unhandled API failure.", StringComparison.Ordinal));
+        Assert.Contains("ExceptionType=InvalidOperationException", entry);
+        Assert.Contains("TraceId=", entry);
+        Assert.DoesNotContain(logs.Entries, x => x.Contains(FailingClock.Marker, StringComparison.Ordinal));
+    }
+
+    /// <summary>Неподдерживаемый прямой cross-origin запрос не получает разрешение CORS.</summary>
+    [Fact]
+    public async Task CrossOriginPreflightDoesNotAllowAuthorizationHeader()
+    {
+        await using var factory = Factory();
+        using var client = factory.CreateApiClient();
+        using var request = new HttpRequestMessage(HttpMethod.Options, "/api/bookings");
+        request.Headers.Add("Origin", "https://untrusted.example");
+        request.Headers.Add("Access-Control-Request-Method", "GET");
+        request.Headers.Add("Access-Control-Request-Headers", "authorization");
+        using var response = await client.SendAsync(request);
+        Assert.False(response.Headers.Contains("Access-Control-Allow-Origin"));
+        Assert.False(response.Headers.Contains("Access-Control-Allow-Credentials"));
+    }
+
+    /// <summary>Включённые подсистемы валидируются до доступа к БД.</summary>
+    [Fact]
+    public async Task InvalidTelegramConfigurationRejectsApiStartup()
+    {
+        await using var factory = new SlotlyApiFactory(
+            "Host=unused;Database=unused", new ForbidDatabaseConnection(),
+            new Dictionary<string, string?> { ["Telegram:Enabled"] = "true", ["Telegram:BotUsername"] = "invalid marker" });
+        var error = Assert.Throws<Microsoft.Extensions.Options.OptionsValidationException>(() => factory.CreateApiClient());
+        Assert.Contains("Telegram", error.Message);
+        Assert.DoesNotContain("invalid marker", error.ToString());
+    }
+
+    private sealed class FailingClock : TimeProvider
+    {
+        public const string Marker = "synthetic-sensitive-exception-marker";
+        public override DateTimeOffset GetUtcNow() => throw new InvalidOperationException(Marker);
+    }
+
+    private sealed class FailureLogs : ILoggerProvider, ILogger
+    {
+        public ConcurrentQueue<string> Entries { get; } = new();
+        public ILogger CreateLogger(string categoryName) => this;
+        public void Dispose() { }
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter) => Entries.Enqueue(formatter(state, exception) + exception);
     }
 
     private static SlotlyApiFactory Factory() => new("Host=unused;Database=unused;Username=unused", new ForbidDatabaseConnection());
