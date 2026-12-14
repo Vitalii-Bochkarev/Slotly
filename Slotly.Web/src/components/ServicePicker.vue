@@ -10,7 +10,7 @@ const emit = defineEmits<{ choose: [id: number] }>()
       :class="{ selected: selected === service.id }" :aria-pressed="selected === service.id" :disabled="disabled" @click="emit('choose', service.id)">
       <span class="card-top"><span class="service-mark" aria-hidden="true">{{ ['✦', '◌', '❋'][index % 3] }}</span><span class="choice-dot" aria-hidden="true" /></span>
       <strong>{{ service.name }}</strong>
-      <span v-if="service.description" class="card-description">{{ service.description }}</span>
+      <span v-if="service.description && service.description.trim() !== service.name.trim()" class="card-description">{{ service.description }}</span>
       <span class="card-bottom"><span>{{ formatDuration(service.durationMinutes) }}</span><span class="price">{{ formatPrice(service.price) }}</span></span>
     </button>
   </div>

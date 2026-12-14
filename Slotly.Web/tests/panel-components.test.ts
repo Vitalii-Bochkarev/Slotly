@@ -32,8 +32,16 @@ describe('Компоненты панели', () => {
   it('мастер видит контакты своих записей и отмену, без завершения и фильтра мастера', async () => {
     Object.assign(session.user, { value: { ...user, role: 'Master', masterId: 2 } }); const w = track(mount(AppointmentsPage)); await flushPromises(); expect(w.text()).toContain('Мои записи'); expect(w.text()).toContain(booking.clientName); expect(w.text()).toContain('Отменить запись'); expect(w.text()).not.toContain('Завершить'); expect(w.findAll('select')).toHaveLength(1)
   })
-  it('администратор получает действия, подробности и фильтры', async () => {
-    const w = track(mount(AppointmentsPage)); await flushPromises(); expect(w.text()).toContain('Завершить'); expect(w.findAll('select')).toHaveLength(2); await w.findAll('button').find(b => b.text().includes('Подробнее'))!.trigger('click'); expect(w.text()).toContain('Запись №1'); expect(w.text()).toContain('1234567')
+  it('администратор видит данные записи и действия прямо в карточке и оба фильтра', async () => {
+    const wrapper = track(mount(AppointmentsPage))
+    await flushPromises()
+    expect(wrapper.findAll('select')).toHaveLength(2)
+    const card = wrapper.get('article')
+    expect(card.text()).toContain('Завершить')
+    expect(card.text()).toContain('Запись №1')
+    expect(card.text()).toContain('07.01.2030, 10:00–11:00')
+    expect(card.text()).toContain(booking.clientName)
+    expect(card.get('a').attributes('href')).toBe('tel:1234567')
   })
   it('у мастера без привязки понятная ошибка и нет загрузки записей', async () => {
     Object.assign(session.user, { value: { ...user, role: 'Master', masterId: null } }); const w = track(mount(AppointmentsPage)); await flushPromises(); expect(w.text()).toContain('нет корректной привязки'); expect(staffApi.bookings).not.toHaveBeenCalled()
