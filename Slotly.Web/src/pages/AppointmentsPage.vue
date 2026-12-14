@@ -17,6 +17,16 @@ const labels = ['Подтверждена', 'Отменена', 'Заверше�
 const brokenLink = computed(() => !administrator && session.user.value?.masterId == null)
 const masterName = (id: number) => { const m = masters.value.find(m => m.id === id); return m ? `${m.firstName} ${m.lastName}` : `Мастер №${id}` }
 const serviceName = (id: number) => services.value.find(s => s.id === id)?.name ?? `Услуга №${id}`
+type BookingCardData = StaffBooking & { comment?: string | null; createdAtUtc?: string | null }
+const bookingComment = (booking: BookingCardData) => booking.comment?.trim()
+const creationDateFormatter = computed(() => new Intl.DateTimeFormat('ru-RU', {
+  dateStyle: 'medium', timeStyle: 'short', timeZone: zone.value,
+}))
+function bookingCreationLabel(booking: BookingCardData) {
+  if (!booking.createdAtUtc) return ''
+  const timestamp = new Date(booking.createdAtUtc)
+  return Number.isNaN(timestamp.getTime()) ? '' : creationDateFormatter.value.format(timestamp)
+}
 async function initialize() {
   if (initializing.value || brokenLink.value) return
   initializing.value = true; initError.value = ''
@@ -46,17 +56,60 @@ onMounted(initialize)
       <p v-if="list.loading" role="status">Загружаем записи…</p>
       <div v-else-if="list.error" class="notice error" role="alert">{{ list.error }} <button @click="list.load">Повторить</button></div>
       <p v-else-if="!list.rows.length" class="staff-card" role="status">На выбранную дату с этими фильтрами записей нет.</p>
-      <div v-else class="staff-records"><article v-for="booking in list.rows" :key="booking.id" class="staff-card">
-        <div class="record-heading"><h3>{{ formatTime(booking.startTime) }}–{{ formatTime(booking.endTime) }}</h3><span class="staff-status">{{ labels[booking.status] }}</span></div>
-        <p>{{ formatDate(booking.date) }} · {{ masterName(booking.masterId) }}</p><p><strong>{{ serviceName(booking.serviceId) }}</strong></p>
-        <p>{{ booking.clientName }} · <a :href="`tel:${booking.clientPhone.replace(/[^+0-9]/g, '')}`">{{ booking.clientPhone }}</a></p>
-        <div class="staff-actions"><button class="secondary-button" @click="list.selected = booking">Подробнее · №{{ booking.id }}</button>
-          <template v-if="booking.status === 0"><button class="secondary-button" :disabled="list.busy" @click="pending = { action: 'cancel', booking }">Отменить запись</button><button v-if="administrator" class="primary-button" :disabled="list.busy" @click="pending = { action: 'complete', booking }">Завершить</button></template>
-        </div>
-      </article></div>
+      <div v-else class="staff-records">
+        <article v-for="booking in list.rows" :key="booking.id" class="staff-card booking-card">
+          <div class="record-heading booking-card-heading">
+            <h3>{{ formatDate(booking.date) }}, <span class="booking-card-hours">{{ formatTime(booking.startTime) }}–{{ formatTime(booking.endTime) }}</span></h3>
+            <span class="staff-status">{{ labels[booking.status] }}</span>
+          </div>
+          <div class="booking-card-service">
+            <p><strong>{{ serviceName(booking.serviceId) }}</strong></p>
+            <p>{{ masterName(booking.masterId) }}</p>
+          </div>
+          <dl class="booking-card-contact">
+            <dt>Клиент</dt>
+            <dd>{{ booking.clientName }} · <a :href="`tel:${booking.clientPhone.replace(/[^+0-9]/g, '')}`">{{ booking.clientPhone }}</a></dd>
+            <template v-if="bookingComment(booking)">
+              <dt>Комментарий</dt>
+              <dd class="booking-card-comment">{{ bookingComment(booking) }}</dd>
+            </template>
+          </dl>
+          <p class="booking-card-meta">
+            <span>Запись №{{ booking.id }}</span>
+            <span v-if="bookingCreationLabel(booking)">Создана {{ bookingCreationLabel(booking) }}</span>
+          </p>
+          <div v-if="booking.status === 0" class="staff-actions">
+            <button type="button" class="secondary-button" :disabled="list.busy" @click="pending = { action: 'cancel', booking }">Отменить запись</button>
+            <button v-if="administrator" type="button" class="primary-button" :disabled="list.busy" @click="pending = { action: 'complete', booking }">Завершить</button>
+          </div>
+        </article>
+      </div>
       <div class="staff-actions" v-if="!list.loading && !list.error"><button class="secondary-button" :disabled="list.page <= 1 || list.busy" @click="list.changePage(list.page - 1)">Назад</button><span>Страница {{ list.page }} из {{ list.pages }} · всего {{ list.total }}</span><button class="secondary-button" :disabled="list.page >= list.pages || list.busy" @click="list.changePage(list.page + 1)">Далее</button></div>
-      <section v-if="list.selected" class="staff-card" aria-label="Подробности записи"><h3>Запись №{{ list.selected.id }}</h3><dl><dt>Клиент</dt><dd>{{ list.selected.clientName }}</dd><dt>Телефон</dt><dd>{{ list.selected.clientPhone }}</dd><dt>Визит</dt><dd>{{ formatDate(list.selected.date) }}, {{ formatTime(list.selected.startTime) }}–{{ formatTime(list.selected.endTime) }} · {{ zone }}</dd><dt>Мастер</dt><dd>{{ masterName(list.selected.masterId) }}</dd><dt>Услуга</dt><dd>{{ serviceName(list.selected.serviceId) }}</dd><dt>Статус</dt><dd>{{ labels[list.selected.status] }}</dd></dl><button class="secondary-button" @click="list.selected = null">Закрыть подробности</button></section>
     </template>
     <ConfirmAction v-if="pending" :title="pending.action === 'cancel' ? 'Отменить запись?' : 'Завершить запись?'" :busy="list.busy" @close="pending = null" @confirm="confirm"><p>№{{ pending.booking.id }} · {{ formatDate(pending.booking.date) }} {{ formatTime(pending.booking.startTime) }} · {{ pending.booking.clientName }} · {{ serviceName(pending.booking.serviceId) }} · {{ masterName(pending.booking.masterId) }}</p></ConfirmAction>
   </section>
 </template>
+
+<style scoped>
+.staff-card.booking-card {
+  display: flex;
+  flex-direction: column;
+  gap: .625rem;
+  padding: clamp(.875rem, 3vw, 1.25rem);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.booking-card-heading { flex-wrap: wrap; gap: .5rem 1rem; }
+.booking-card-heading h3 { margin: 0; }
+.booking-card-hours { white-space: nowrap; }
+.booking-card-service { display: grid; gap: .125rem; }
+.booking-card .booking-card-service p { margin: 0; }
+.booking-card > .booking-card-contact,
+.booking-card > .booking-card-meta,
+.booking-card > .staff-actions { margin: 0; }
+.booking-card-contact dt { font-size: .875rem; }
+.booking-card-contact dt:not(:first-child) { margin-top: .5rem; }
+.booking-card-contact dd { margin: .125rem 0 0; }
+.booking-card-comment { white-space: pre-wrap; }
+.booking-card-meta { display: flex; flex-wrap: wrap; gap: .25rem .75rem; font-size: .875rem; }
+</style>
